@@ -207,7 +207,7 @@ fn optional(value: &str) -> Option<String> {
 pub enum ProfileMode {
     Create,
 
-    Edit(Instance),
+    Edit(Box<Instance>),
 }
 
 pub struct ProfileForm {
@@ -272,7 +272,7 @@ impl ProfileForm {
 
     pub fn edit(instance: &Instance) -> Self {
         Self {
-            mode: ProfileMode::Edit(instance.clone()),
+            mode: ProfileMode::Edit(Box::new(instance.clone())),
 
             name: instance.config.name.clone(),
 
@@ -440,6 +440,7 @@ pub struct App {
 }
 
 impl App {
+    #[allow(clippy::too_many_arguments)]
     pub fn with_options(
         cc: &eframe::CreationContext<'_>,
 
@@ -2099,7 +2100,7 @@ impl App {
 
         if submit {
             if let ProfileMode::Edit(instance) = &form.mode {
-                let instance = instance.clone();
+                let instance = instance.as_ref().clone();
 
                 self.save_profile_edit(instance, &form);
             } else {
@@ -2108,8 +2109,6 @@ impl App {
                 self.create_profile(ctx, &form);
 
                 self.dialog = Dialog::Profile(form);
-
-                return;
             }
         } else if !cancel {
             self.dialog = Dialog::Profile(form);

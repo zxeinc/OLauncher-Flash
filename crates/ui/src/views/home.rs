@@ -178,7 +178,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         egui::Align2::LEFT_CENTER,
         id,
         theme::mono(14.0),
-        if selected { theme::TEXT } else { theme::TEXT },
+        theme::TEXT,
     );
     painter.text(
         egui::Pos2::new(rect.left() + 14.0, rect.center().y + 10.0),
