@@ -1,0 +1,123 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod theme;
+mod views;
+
+use app::{App, SettingsTab, Tab};
+use eframe::egui;
+use okruga_core::{Paths, Settings};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn main() -> eframe::Result<()> {
+    let args = Args::parse();
+    let settings = args
+        .dir
+        .clone()
+        .and_then(|root| Paths::discover(Some(root)).ok())
+        .map(|paths| Settings::load(&paths.settings_file()))
+        .unwrap_or_default();
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([
+            settings.window_width.max(980) as f32,
+            settings.window_height.max(600) as f32,
+        ])
+        .with_min_inner_size([980.0, 600.0])
+        .with_position([80.0, 50.0])
+        .with_title("Округа");
+    if let Some(icon) = load_icon() {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Округа",
+        options,
+        Box::new(move |cc| {
+            let app = App::with_options(
+                cc,
+                args.dir.clone(),
+                args.tab,
+                args.settings_tab,
+                args.play,
+                args.accounts,
+            )
+            .map_err(|error| {
+                Box::new(std::io::Error::other(format!("{error:#}")))
+                    as Box<dyn std::error::Error + Send + Sync>
+            })?;
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+struct Args {
+    dir: Option<PathBuf>,
+    tab: Tab,
+    settings_tab: SettingsTab,
+    play: bool,
+    accounts: bool,
+}
+impl Args {
+    fn parse() -> Self {
+        let mut args = Self {
+            dir: None,
+            tab: Tab::Home,
+            settings_tab: SettingsTab::General,
+            play: false,
+            accounts: false,
+        };
+        let mut iterator = std::env::args().skip(1);
+        while let Some(argument) = iterator.next() {
+            match argument.as_str() {
+                "-d" | "--dir" => args.dir = iterator.next().map(PathBuf::from),
+                "--play" => args.play = true,
+                "--accounts" => args.accounts = true,
+                "--settings-tab" => {
+                    args.settings_tab = match iterator.next().as_deref() {
+                        Some("paths") => SettingsTab::Paths,
+                        Some("accounts") => SettingsTab::Accounts,
+                        Some("logs") => SettingsTab::Logs,
+                        _ => SettingsTab::General,
+                    }
+                }
+                "--tab" => {
+                    args.tab = match iterator.next().as_deref() {
+                        Some("profiles") => Tab::Profiles,
+                        Some("settings") | Some("logs") => Tab::Settings,
+                        _ => Tab::Home,
+                    }
+                }
+                other => {
+                    if let Some(value) = other.strip_prefix("--dir=") {
+                        args.dir = Some(PathBuf::from(value));
+                    } else if let Some(value) = other.strip_prefix("--tab=") {
+                        args.tab = match value {
+                            "profiles" => Tab::Profiles,
+                            "settings" | "logs" => Tab::Settings,
+                            _ => Tab::Home,
+                        };
+                    }
+                }
+            }
+        }
+        args
+    }
+}
+
+fn load_icon() -> Option<egui::IconData> {
+    let image = image::load_from_memory(include_bytes!("../assets/okruga.png"))
+        .ok()?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
+}

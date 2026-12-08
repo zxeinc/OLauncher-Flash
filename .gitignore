@@ -1,0 +1,11 @@
+/target
+/.dev
+*.log
+/*.png
+/tools/*.png
+/check*.log
+/install-test.log
+/assets-install.log
+/release-build.log
+/.idea
+/.vscode
