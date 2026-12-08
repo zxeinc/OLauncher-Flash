@@ -194,7 +194,8 @@ pub fn prepare(
         if let Some(address) = &quick_play_address {
             env.features
                 .insert("is_quick_play_multiplayer".to_string(), true);
-            env.features.insert("has_quick_plays_support".to_string(), true);
+            env.features
+                .insert("has_quick_plays_support".to_string(), true);
             values.insert("quickPlayMultiplayer", address.clone());
             let path = request.game_dir.join("logs").join("quickplay.json");
             if let Some(parent) = path.parent() {

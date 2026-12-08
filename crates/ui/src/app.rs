@@ -1582,7 +1582,7 @@ impl App {
             .account
             .as_ref()
             .map(|account| format!("{} · сменить", account.kind.label()))
-            .unwrap_or_else(|| "офлайн или сервис".to_string());
+            .unwrap_or_else(|| "офлайн-профиль".to_string());
 
         ui.painter().text(
             egui::Pos2::new(rect.left() + 58.0, rect.center().y + 9.0),
