@@ -7,6 +7,76 @@ use okruga_core::manifest::LoaderKind;
 pub fn home(app: &mut App, ui: &mut Ui) {
     views_header(app, ui);
 
+    if let Some(pack) = app.pack.clone() {
+        theme::surface().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    theme::label(ui, "СБОРКА СЕРВЕРА", 10.0, theme::FAINT);
+                    ui.label(
+                        egui::RichText::new(format!("Округа · ревизия {}", pack.revision))
+                            .font(theme::display(19.0))
+                            .color(theme::TEXT),
+                    );
+                    let loader = pack
+                        .loader
+                        .as_ref()
+                        .map(|loader| loader.kind.as_str().to_string())
+                        .unwrap_or_else(|| "vanilla".to_string());
+                    theme::label(
+                        ui,
+                        &format!(
+                            "Minecraft {} · {} · {}",
+                            pack.minecraft,
+                            loader,
+                            pack.server_address("bobik.sos-al.net")
+                        ),
+                        11.0,
+                        theme::MUTED,
+                    );
+                    let (color, text) = match app.status {
+                        okruga_core::pipeline::PackStatus::Current => (theme::GREEN, "готова"),
+                        okruga_core::pipeline::PackStatus::Update { .. } => {
+                            (theme::ACCENT, "есть обновление")
+                        }
+                        okruga_core::pipeline::PackStatus::Missing => {
+                            (theme::FAINT, "не установлена")
+                        }
+                    };
+                    theme::status_dot(ui, color, text);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let label = if app.busy {
+                        "ПОДОЖДИТЕ…"
+                    } else if app.playing {
+                        "ИГРА ИДЁТ"
+                    } else {
+                        "Играть на сервере"
+                    };
+                    let clicked = ui
+                        .allocate_ui_with_layout(
+                            Vec2::new(210.0, 48.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                theme::primary_button(
+                                    ui,
+                                    label,
+                                    !app.busy && !app.playing,
+                                    Some(Icon::Play),
+                                )
+                                .clicked()
+                            },
+                        )
+                        .inner;
+                    if clicked {
+                        app.play_pack(ui.ctx());
+                    }
+                });
+            });
+        });
+        ui.add_space(14.0);
+    }
+
     if let Some(error) = &app.releases_error {
         let error = error.clone();
         theme::surface().show(ui, |ui| {
@@ -352,18 +422,6 @@ fn details(app: &mut App, ui: &mut Ui) {
                 theme::progress(ui, fraction, &app.stage, &detail);
             }
         }
-
-        ui.add_space(8.0);
-        if theme::secondary_button(ui, "Открыть папку версий", true).clicked() {
-            App::open_path(&app.launcher.game_dir().join("versions"));
-        }
-        ui.add_space(4.0);
-        theme::label(
-            ui,
-            "Сервер и автоподключение настраиваются в профилях.",
-            10.0,
-            theme::FAINT,
-        );
     });
 }
 

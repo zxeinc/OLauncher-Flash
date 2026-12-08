@@ -868,6 +868,23 @@ impl App {
         });
     }
 
+    pub fn play_pack(&mut self, ctx: &egui::Context) {
+        if self.busy || self.playing {
+            return;
+        }
+        let Some(pack) = self.pack.clone() else {
+            return;
+        };
+        if self.account.is_none() {
+            self.dialog = Dialog::Accounts;
+            return;
+        }
+        match Instance::ensure_managed(&self.launcher.game_dir(), &pack) {
+            Ok(instance) => self.play_profile(ctx, instance),
+            Err(error) => self.message = Some(Message::error(format!("{error:#}"))),
+        }
+    }
+
     pub fn play_profile(&mut self, ctx: &egui::Context, instance: Instance) {
         if self.busy || self.playing {
             return;
