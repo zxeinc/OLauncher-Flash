@@ -2,7 +2,10 @@
 
 use anyhow::{bail, Context, Result};
 use okruga_core::auth::Account;
+use okruga_core::catalog::VersionSpec;
+use okruga_core::instance::Instance;
 use okruga_core::java;
+use okruga_core::manifest::LoaderKind;
 use okruga_core::pipeline::InstallOptions;
 use okruga_core::{Launcher, Pack, Progress, ProgressSnapshot};
 use std::path::PathBuf;
@@ -26,6 +29,11 @@ struct Options {
     name: String,
     memory: Option<u32>,
     wait: bool,
+    mc: Option<String>,
+    loader: Option<String>,
+    mods: Option<String>,
+    server: Option<String>,
+    auto: bool,
 }
 
 async fn run() -> Result<()> {
@@ -55,6 +63,9 @@ async fn run() -> Result<()> {
             .await
             .map(|_| ()),
         "launch" => launch(&launcher, pack.as_ref(), &options).await,
+        "mods" => search_mods(&launcher, args.get(1).map(String::as_str), &options).await,
+        "profile" => create_profile(&launcher, args.get(1).map(String::as_str), &options).await,
+        "play-profile" => play_profile(&launcher, args.get(1).map(String::as_str), &options).await,
         other => bail!(
             "неизвестная команда {other}; доступны: doctor, pack, resolve, java, install, launch"
         ),
@@ -82,6 +93,11 @@ fn parse_options(args: &mut Vec<String>) -> Result<Options> {
                 options.memory = Some(take_value(args, &mut index, "--memory")?.parse()?);
             }
             "--wait" => options.wait = true,
+            "--mc" => options.mc = Some(take_value(args, &mut index, "--mc")?),
+            "--loader" => options.loader = Some(take_value(args, &mut index, "--loader")?),
+            "--mods" => options.mods = Some(take_value(args, &mut index, "--mods")?),
+            "--server" => options.server = Some(take_value(args, &mut index, "--server")?),
+            "--auto" => options.auto = true,
             other if other.starts_with("--") => bail!("неизвестный параметр {other}"),
             _ => rest.push(argument),
         }
@@ -264,6 +280,121 @@ async fn load_pack(launcher: &Launcher, override_pack: Option<&Pack>) -> Result<
         Some(pack) => Ok(pack.clone()),
         None => launcher.load_pack().await,
     }
+}
+
+async fn search_mods(launcher: &Launcher, query: Option<&str>, options: &Options) -> Result<()> {
+    let query = query.unwrap_or("sodium");
+    let mc = options.mc.clone().unwrap_or_else(|| "26.3".to_string());
+    let loader = parse_loader(options.loader.as_deref());
+    let hits = okruga_core::modrinth::search(&launcher.http, query, &mc, loader, 10).await?;
+    println!(
+        "{mc} · {} · найдено {}",
+        options.loader.as_deref().unwrap_or("vanilla"),
+        hits.len()
+    );
+    for (index, hit) in hits.iter().enumerate() {
+        println!(
+            "  {}. {} [{}] — {} ({} загрузок)",
+            index + 1,
+            hit.title,
+            hit.slug,
+            truncate(&hit.description, 90),
+            hit.downloads
+        );
+    }
+    Ok(())
+}
+
+async fn create_profile(launcher: &Launcher, name: Option<&str>, options: &Options) -> Result<()> {
+    let name = name.unwrap_or("Тестовый профиль");
+    let mc = options.mc.clone().unwrap_or_else(|| "26.3".to_string());
+    let loader = parse_loader(options.loader.as_deref());
+    let spec = VersionSpec::new(mc, loader);
+    let slugs: Vec<String> = options
+        .mods
+        .as_deref()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let progress = console_progress();
+    let instance = launcher
+        .create_profile(
+            name,
+            &spec,
+            options.auto,
+            options.server.clone(),
+            &slugs,
+            &progress,
+        )
+        .await?;
+    println!();
+    println!(
+        "Профиль создан: {} ({})",
+        instance.config.name,
+        instance.dir.display()
+    );
+    println!(
+        "  версия: {} · {:?}",
+        instance.config.minecraft,
+        instance
+            .config
+            .loader
+            .as_ref()
+            .map(|l| (l.kind, &l.version))
+    );
+    println!("  модов: {}", instance.config.mods.len());
+    for profile_mod in &instance.config.mods {
+        println!("    - {} ({})", profile_mod.name, profile_mod.version_id);
+    }
+    println!(
+        "  автоподключение: {} {:?}",
+        instance.config.auto_connect, instance.config.server
+    );
+    Ok(())
+}
+
+async fn play_profile(launcher: &Launcher, slug: Option<&str>, options: &Options) -> Result<()> {
+    let slug = slug.unwrap_or("okruga");
+    let dir = Instance::path(&launcher.game_dir(), slug);
+    let instance = Instance::open(dir)?;
+    let account = Account::offline(&options.name);
+    let progress = console_progress();
+    let mut game = launcher
+        .play_instance(
+            &instance,
+            &account,
+            options.memory.unwrap_or(launcher.settings.memory_mb()),
+            &progress,
+        )
+        .await?;
+    println!();
+    println!("Запущено, PID {:?}", game.child.id());
+    if options.wait {
+        let status = game.child.wait().await?;
+        println!("Minecraft завершился: {status}");
+    }
+    Ok(())
+}
+
+fn parse_loader(value: Option<&str>) -> Option<LoaderKind> {
+    match value.unwrap_or("").to_lowercase().as_str() {
+        "fabric" => Some(LoaderKind::Fabric),
+        "quilt" => Some(LoaderKind::Quilt),
+        _ => None,
+    }
+}
+
+fn truncate(value: &str, limit: usize) -> String {
+    let mut chars: String = value.chars().take(limit).collect();
+    if value.chars().count() > limit {
+        chars.push('…');
+    }
+    chars
 }
 
 fn console_progress() -> Progress {

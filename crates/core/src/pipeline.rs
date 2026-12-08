@@ -5,7 +5,9 @@ use crate::auth::Account;
 use crate::catalog::VersionSpec;
 use crate::hashes::{hash_file, now_secs, safe_name, HashKind};
 use crate::http::{FileSpec, Hash};
-use crate::instance::{Instance, InstanceConfig, InstanceKind, ModRecord, ModState, ProfileMod, MANAGED_SLUG};
+use crate::instance::{
+    Instance, InstanceConfig, InstanceKind, ModRecord, ModState, ProfileMod, MANAGED_SLUG,
+};
 use crate::java::{self, JavaInstall};
 use crate::launch::{self, GameProcess, LaunchRequest};
 use crate::libraries::{self, LibraryFile};
@@ -79,8 +81,7 @@ impl Launcher {
             if path.is_file() {
                 let bytes = std::fs::read(&path)
                     .with_context(|| format!("не удалось прочитать {}", path.display()))?;
-                return Pack::parse(&bytes)
-                    .with_context(|| format!("манифест {}", path.display()));
+                return Pack::parse(&bytes).with_context(|| format!("манифест {}", path.display()));
             }
         }
         bail!(
@@ -136,13 +137,9 @@ impl Launcher {
                     None => crate::loader::latest(&self.http, kind, &spec.minecraft).await?,
                 };
                 let loader = PackLoader { kind, version };
-                let resolved = crate::loader::resolve(
-                    &self.http,
-                    &self.meta,
-                    &spec.minecraft,
-                    &loader,
-                )
-                .await?;
+                let resolved =
+                    crate::loader::resolve(&self.http, &self.meta, &spec.minecraft, &loader)
+                        .await?;
                 Ok(ResolvedSpec {
                     version: resolved,
                     loader: Some(loader),
@@ -295,15 +292,27 @@ impl Launcher {
         let resolved = self.resolve_spec(spec, None).await?;
         let mut mods = Vec::new();
         let mut seen = HashSet::new();
+        let mut seen_projects = HashSet::new();
         for slug in mod_slugs {
             let slug = slug.trim();
             if slug.is_empty() || !seen.insert(slug.to_lowercase()) {
                 continue;
             }
-            mods.push(
+            let selected =
                 crate::modrinth::resolve_slug(&self.http, slug, &spec.minecraft, spec.loader)
-                    .await?,
-            );
+                    .await?;
+            let group = crate::modrinth::resolve_with_dependencies(
+                &self.http,
+                &selected.version_id,
+                &spec.minecraft,
+                spec.loader,
+            )
+            .await?;
+            for profile_mod in group {
+                if seen_projects.insert(profile_mod.project.to_lowercase()) {
+                    mods.push(profile_mod);
+                }
+            }
         }
 
         let mut slug = crate::instance::personal_slug(name)?;

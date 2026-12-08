@@ -37,7 +37,9 @@ pub async fn latest(http: &Http, kind: LoaderKind, minecraft: &str) -> Result<St
                 .context("Fabric API не ответил")?;
             let list = value.as_array().context("некорректный ответ Fabric")?;
             list.iter()
-                .find(|entry| entry.pointer("/loader/stable").and_then(|v| v.as_bool()) == Some(true))
+                .find(|entry| {
+                    entry.pointer("/loader/stable").and_then(|v| v.as_bool()) == Some(true)
+                })
                 .or_else(|| list.first())
                 .and_then(|entry| entry.pointer("/loader/version"))
                 .and_then(|value| value.as_str())

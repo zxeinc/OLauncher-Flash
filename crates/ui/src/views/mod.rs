@@ -36,8 +36,8 @@ pub fn toast(ui: &mut Ui, message: &Message) {
                 .show(ui, |ui| {
                     ui.set_max_width(420.0);
                     ui.horizontal(|ui| {
-                        let (rect, _) = ui
-                            .allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(rect.center(), 3.0, color);
                         ui.label(
                             egui::RichText::new(&message.text)

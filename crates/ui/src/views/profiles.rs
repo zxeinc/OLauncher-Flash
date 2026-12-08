@@ -95,7 +95,11 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
         .clone()
         .or_else(|| {
             managed
-                .then(|| app.pack.as_ref().map(|pack| pack.server_address(DEFAULT_SERVER).to_string()))
+                .then(|| {
+                    app.pack
+                        .as_ref()
+                        .map(|pack| pack.server_address(DEFAULT_SERVER).to_string())
+                })
                 .flatten()
         })
         .unwrap_or_default();
@@ -149,7 +153,12 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                     theme::status_dot(ui, theme::FAINT, "Автоподключение выключено");
                 }
                 if !ready {
-                    theme::label(ui, "Будет установлен при первом запуске", 10.0, theme::FAINT);
+                    theme::label(
+                        ui,
+                        "Будет установлен при первом запуске",
+                        10.0,
+                        theme::FAINT,
+                    );
                 }
             });
 
@@ -161,7 +170,11 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                         |ui| {
                             theme::primary_button(
                                 ui,
-                                if ready { "Играть" } else { "Установить" },
+                                if ready {
+                                    "Играть"
+                                } else {
+                                    "Установить"
+                                },
                                 !app.busy && !app.playing,
                                 Some(if ready { Icon::Play } else { Icon::Download }),
                             )
@@ -173,14 +186,16 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                     app.play_profile(ui.ctx(), profile.clone());
                 }
                 if !managed {
-                    if icon_button(ui, &profile.config.slug, Icon::Trash, "Удалить профиль") {
+                    if icon_button(ui, &profile.config.slug, Icon::Trash, "Удалить профиль")
+                    {
                         app.dialog = Dialog::DeleteProfile(profile.clone());
                     }
                     if icon_button(ui, &profile.config.slug, Icon::Sliders, "Настроить") {
                         app.dialog = Dialog::Profile(ProfileForm::edit(profile));
                     }
                 }
-                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку") {
+                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку")
+                {
                     App::open_path(&profile.dir);
                 }
             });
@@ -190,9 +205,11 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
 
 fn icon_button(ui: &mut Ui, id: &str, icon: Icon, tooltip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(egui::Id::new(("profile-icon", id, tooltip)), response.hovered(), 0.1);
+    let hover = ui.ctx().animate_bool_with_time(
+        egui::Id::new(("profile-icon", id, tooltip)),
+        response.hovered(),
+        0.1,
+    );
     if hover > 0.01 {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::same(8), theme::SURFACE_2);

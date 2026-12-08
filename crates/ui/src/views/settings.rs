@@ -1,4 +1,4 @@
-use crate::app::{App, SettingsTab, Dialog};
+use crate::app::{App, Dialog, SettingsTab};
 use crate::theme::{self, Icon};
 use eframe::egui::{self, Align, Layout, Ui, Vec2};
 use std::time::Duration;
@@ -207,19 +207,20 @@ fn accounts(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     theme::title(ui, "Аккаунты", 18.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::secondary_button(ui, "Офлайн-профиль", true).clicked() {
+                        if theme::secondary_button(ui, "Офлайн-профиль", true).clicked()
+                        {
                             app.offline_name.clear();
                             app.dialog = Dialog::Offline;
                         }
-                        if ui.button("Microsoft").clicked() {
-                            app.login_microsoft(ui.ctx());
-                        }
-                        if ui.button("Ely.by").clicked() {
-                            app.login_ely(ui.ctx());
-                        }
                     });
                 });
-                ui.add_space(4.0);
+                theme::label(
+                    ui,
+                    "Пока используется офлайн-вход: ник и UUID генерируются локально.",
+                    11.0,
+                    theme::MUTED,
+                );
+                ui.add_space(6.0);
                 let mut select = None;
                 let mut remove = None;
                 for account in app.accounts.accounts() {
@@ -236,7 +237,11 @@ fn accounts(app: &mut App, ui: &mut Ui) {
                                 format!("○ {}", account.name)
                             })
                             .font(theme::proportional(13.0))
-                            .color(if selected { theme::ACCENT } else { theme::TEXT }),
+                            .color(if selected {
+                                theme::ACCENT
+                            } else {
+                                theme::TEXT
+                            }),
                         );
                         theme::label(ui, account.kind.label(), 11.0, theme::MUTED);
                         if ui.small_button("Выбрать").clicked() {
@@ -257,30 +262,6 @@ fn accounts(app: &mut App, ui: &mut Ui) {
                     theme::label(ui, "Пока нет аккаунтов", 11.5, theme::MUTED);
                 }
             });
-
-            ui.add_space(12.0);
-            theme::surface().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                theme::title(ui, "OAuth-приложения", 18.0);
-                theme::label(
-                    ui,
-                    "Публичные client id. Без них доступны только офлайн-профили.",
-                    11.0,
-                    theme::MUTED,
-                );
-                theme::label(ui, "Microsoft client id", 11.0, theme::MUTED);
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.draft.microsoft_client_id)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"),
-                );
-                theme::label(ui, "Ely.by client id", 11.0, theme::MUTED);
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.draft.ely_client_id)
-                        .desired_width(f32::INFINITY),
-                );
-            });
-            save_row(app, ui);
         });
 }
 
@@ -298,7 +279,12 @@ fn logs(app: &mut App, ui: &mut Ui) {
             }
         }
     });
-    theme::label(ui, &app.log_path().display().to_string(), 10.0, theme::FAINT);
+    theme::label(
+        ui,
+        &app.log_path().display().to_string(),
+        10.0,
+        theme::FAINT,
+    );
     ui.add_space(6.0);
 
     let follow = app.follow_logs;
@@ -316,7 +302,12 @@ fn logs(app: &mut App, ui: &mut Ui) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if logs.is_empty() {
-                        theme::label(ui, "Лог появится после первого запуска игры.", 11.0, theme::MUTED);
+                        theme::label(
+                            ui,
+                            "Лог появится после первого запуска игры.",
+                            11.0,
+                            theme::MUTED,
+                        );
                     }
                     for line in logs {
                         let color = if line.contains("ERROR") || line.contains("Exception") {

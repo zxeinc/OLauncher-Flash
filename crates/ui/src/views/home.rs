@@ -60,8 +60,7 @@ fn views_header(app: &mut App, ui: &mut Ui) {
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icon_button(ui, "refresh-releases", Icon::Refresh, "Обновить список")
-                && !app.busy
+            if icon_button(ui, "refresh-releases", Icon::Refresh, "Обновить список") && !app.busy
             {
                 app.load_releases(ui.ctx());
             }
@@ -98,13 +97,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         let total = app.releases.len();
         theme::label(ui, &format!("{total} релизов"), 11.0, theme::FAINT);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if theme::chip(
-                ui,
-                "Только установленные",
-                app.installed_only,
-                true,
-            )
-            .clicked()
+            if theme::chip(ui, "Только установленные", app.installed_only, true).clicked()
             {
                 app.installed_only = !app.installed_only;
             }
@@ -121,9 +114,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
             !app.installed_only
                 || [None, Some(LoaderKind::Fabric), Some(LoaderKind::Quilt)]
                     .iter()
-                    .any(|loader| {
-                        app.spec_installed(&VersionSpec::new((*id).clone(), *loader))
-                    })
+                    .any(|loader| app.spec_installed(&VersionSpec::new((*id).clone(), *loader)))
         })
         .cloned()
         .collect();
@@ -156,10 +147,8 @@ fn version_list(app: &mut App, ui: &mut Ui) {
 
 fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
     let selected = app.selected_mc.as_deref() == Some(id);
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 52.0),
-        Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(
         egui::Id::new(("version-hover", id)),
         response.hovered(),
@@ -205,9 +194,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         (Some(LoaderKind::Quilt), "Q"),
     ]
     .iter()
-    .filter(|(loader, _)| {
-        app.spec_installed(&VersionSpec::new(id.to_string(), *loader))
-    })
+    .filter(|(loader, _)| app.spec_installed(&VersionSpec::new(id.to_string(), *loader)))
     .map(|(_, label)| *label)
     .collect();
     let mut x = rect.right() - 34.0;
@@ -303,7 +290,12 @@ fn details(app: &mut App, ui: &mut Ui) {
             _ => LoaderKind::Fabric,
         }) {
             if app.selected_loader.is_some() {
-                theme::label(ui, &format!("Версия загрузчика: {version}"), 10.5, theme::FAINT);
+                theme::label(
+                    ui,
+                    &format!("Версия загрузчика: {version}"),
+                    10.5,
+                    theme::FAINT,
+                );
             }
         }
 
@@ -311,7 +303,11 @@ fn details(app: &mut App, ui: &mut Ui) {
         theme::status_dot(
             ui,
             if ready { theme::GREEN } else { theme::FAINT },
-            if ready { "Скачана" } else { "Не скачана" },
+            if ready {
+                "Скачана"
+            } else {
+                "Не скачана"
+            },
         );
         ui.add_space(8.0);
 
@@ -373,15 +369,14 @@ fn details(app: &mut App, ui: &mut Ui) {
 
 fn icon_button(ui: &mut Ui, id: &str, icon: Icon, tooltip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(egui::Id::new(("icon-button", id)), response.hovered(), 0.1);
+    let hover = ui.ctx().animate_bool_with_time(
+        egui::Id::new(("icon-button", id)),
+        response.hovered(),
+        0.1,
+    );
     if hover > 0.01 {
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(8),
-            theme::SURFACE_2,
-        );
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(8), theme::SURFACE_2);
     }
     theme::icon(
         ui.painter(),

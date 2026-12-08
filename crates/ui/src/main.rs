@@ -46,6 +46,8 @@ fn main() -> eframe::Result<()> {
                 args.settings_tab,
                 args.play,
                 args.accounts,
+                args.new_profile,
+                args.mod_search.clone(),
             )
             .map_err(|error| {
                 Box::new(std::io::Error::other(format!("{error:#}")))
@@ -62,6 +64,8 @@ struct Args {
     settings_tab: SettingsTab,
     play: bool,
     accounts: bool,
+    new_profile: bool,
+    mod_search: Option<String>,
 }
 impl Args {
     fn parse() -> Self {
@@ -71,6 +75,8 @@ impl Args {
             settings_tab: SettingsTab::General,
             play: false,
             accounts: false,
+            new_profile: false,
+            mod_search: None,
         };
         let mut iterator = std::env::args().skip(1);
         while let Some(argument) = iterator.next() {
@@ -78,6 +84,8 @@ impl Args {
                 "-d" | "--dir" => args.dir = iterator.next().map(PathBuf::from),
                 "--play" => args.play = true,
                 "--accounts" => args.accounts = true,
+                "--new-profile" => args.new_profile = true,
+                "--mod-search" => args.mod_search = Some(iterator.next().unwrap_or_default()),
                 "--settings-tab" => {
                     args.settings_tab = match iterator.next().as_deref() {
                         Some("paths") => SettingsTab::Paths,

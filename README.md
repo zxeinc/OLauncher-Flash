@@ -1,60 +1,57 @@
 # Okruga Launcher
 
-Лёгкий лаунчер сервера «Округа» для Minecraft Java Edition. Переписан с нуля
-на Rust: один exe, без Qt и WebView2, быстрый старт.
+Лёгкий лаунчер сервера «Округа» для Minecraft Java Edition. Rust + egui, один
+портативный exe, без Qt и WebView2.
 
-## Что уже работает
+## Что работает
 
-- главный экран с управляемой сборкой, аккаунтом и кнопкой «Играть»;
-- `okruga.json`: ревизия, версия Minecraft, загрузчик, точные версии модов;
-- установка Minecraft, библиотек, нативов, ассетов и логов;
-- автоматическая установка Java (рантайм Mojang), если её нет;
-- Fabric/Quilt, моды Modrinth с проверкой SHA-512;
-- офлайн-профили, вход Microsoft и Ely.by по device code;
+- главная: релизы Minecraft, поиск, Vanilla/Fabric/Quilt, «Скачать»/«Играть»;
+- профили: серверный «Округа», личные с загрузчиком, модами и автоподключением;
+- поиск модов Modrinth и автоустановка обязательных зависимостей;
+- офлайн-аккаунты (вход Microsoft/Ely.by временно убран);
+- автоустановка Java, библиотек, нативов, ассетов;
 - обновление сборки без удаления личных модов;
-- прямое подключение к серверу, читаемые логи, настройки памяти и папки игры.
+- читаемые логи, настройки памяти, окна, папки и Java.
 
-Проверено: ванильный Minecraft 26.3 и Fabric 0.20.1 + Fabric API запускаются.
-
-## Сборка и запуск
+## Запуск
 
 ```powershell
 cargo test -p okruga-core
 cargo run -p okruga-ui -- -d .dev
 ```
 
-Диагностика без UI:
+CLI:
 
 ```powershell
 cargo run -p okruga-cli -- --dir .dev doctor
 cargo run -p okruga-cli -- --dir .dev --pack ..\OLauncher\pack\okruga.json install
 cargo run -p okruga-cli -- --dir .dev launch --name Steve
+cargo run -p okruga-cli -- --dir .dev mods sodium --mc 26.3 --loader fabric
+cargo run -p okruga-cli -- --dir .dev profile "Test" --mc 26.3 --loader fabric --mods sodium,iris
 ```
 
-Release:
-
-```powershell
-cargo build --release -p okruga-ui
-# target\release\okruga.exe
-```
+Release: `cargo build --release -p okruga-ui` → `target/release/okruga.exe`.
 
 ## Горячие клавиши
 
-`F1` — играть, `F2` — профили, `F3` — логи, `F4` — настройки, `F5` —
-запустить игру, `F6` — аккаунты. Для автотестов: `--tab <home|profiles|logs|
-settings>`, `--play`, `--accounts`, `-d <папка>`.
+`F1` Главная, `F2` Профили, `F3` Настройки, `F5` играть, `F6` аккаунты.
+
+Служебные флаги для проверки: `--tab`, `--settings-tab`, `--play`,
+`--accounts`, `--new-profile`, `--mod-search <q>`, `-d <папка>`.
+
+## Скриншоты
+
+```powershell
+powershell -File tools/capture.ps1 -Output shot.png
+powershell -File tools/capture.ps1 -Output button.png -Crop "600,360,420,80"
+```
+
+Скрипт учитывает масштаб Windows (125–200%) и не обрезает окно.
 
 ## Документация
 
-- [Архитектура и решения](docs/ARCHITECTURE.md)
-- [Текущий статус и журнал](docs/STATUS.md)
-
-## Структура
-
-```
-crates/core   okruga-core — вся логика без UI
-crates/cli    okruga-cli  — headless-установка и диагностика
-crates/ui     okruga      — eframe-интерфейс
-```
+- [Архитектура](docs/ARCHITECTURE.md)
+- [Статус и журнал](docs/STATUS.md)
+- [Правила дизайна](.opencode/skills/ui-design/SKILL.md)
 
 Лицензия: GPL-3.0-only.
