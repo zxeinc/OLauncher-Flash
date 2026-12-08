@@ -436,6 +436,8 @@ pub struct App {
 
     autoplay: bool,
 
+    autoplay_pack: bool,
+
     autoplay_done: bool,
 }
 
@@ -451,6 +453,8 @@ impl App {
         settings_tab: SettingsTab,
 
         autoplay: bool,
+
+        autoplay_pack: bool,
 
         open_accounts: bool,
 
@@ -560,6 +564,8 @@ impl App {
             rx,
 
             autoplay,
+
+            autoplay_pack,
 
             autoplay_done: false,
         };
@@ -1375,13 +1381,16 @@ impl App {
     }
 
     fn maybe_autoplay(&mut self, ctx: &egui::Context) {
-        if self.autoplay
-            && !self.autoplay_done
-            && self.pack.is_some()
-            && self.selected_spec().is_some()
-        {
+        if self.autoplay_done {
+            return;
+        }
+        if self.autoplay_pack && self.pack.is_some() {
             self.autoplay_done = true;
-
+            self.play_pack(ctx);
+            return;
+        }
+        if self.autoplay && self.pack.is_some() && self.selected_spec().is_some() {
+            self.autoplay_done = true;
             self.start_play(ctx);
         }
     }

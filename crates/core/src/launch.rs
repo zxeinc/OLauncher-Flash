@@ -73,7 +73,7 @@ pub fn prepare(
     libraries: &[LibraryFile],
     logging_file: Option<&Path>,
 ) -> Result<PreparedCommand> {
-    let env = Env::current();
+    let mut env = Env::current();
     let mut vanilla_jvm: Vec<String> = request
         .version
         .arguments
@@ -175,6 +175,35 @@ pub fn prepare(
         values.insert("path", path.to_string_lossy().to_string());
     }
 
+    let quick_play_address = request.server.as_ref().map(|server| {
+        let (host, port) = split_server(server);
+        if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        }
+    });
+    let modern_quick_play = request.version.arguments.game.iter().any(|argument| {
+        let values = match argument {
+            crate::meta::model::Argument::Plain(value) => vec![value.clone()],
+            crate::meta::model::Argument::Conditional { value, .. } => value.to_vec(),
+        };
+        values.iter().any(|value| value == "--quickPlayMultiplayer")
+    });
+    if modern_quick_play {
+        if let Some(address) = &quick_play_address {
+            env.features
+                .insert("is_quick_play_multiplayer".to_string(), true);
+            env.features.insert("has_quick_plays_support".to_string(), true);
+            values.insert("quickPlayMultiplayer", address.clone());
+            let path = request.game_dir.join("logs").join("quickplay.json");
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            values.insert("quickPlayPath", path.to_string_lossy().to_string());
+        }
+    }
+
     let mut jvm: Vec<String> = vec![
         format!("-Xmx{}M", request.memory_mb.clamp(512, 65536)),
         format!("-Xms{}M", request.memory_mb.clamp(512, 1024)),
@@ -202,13 +231,15 @@ pub fn prepare(
     };
     game.extend(request.extra_game.iter().cloned());
 
-    if let Some(server) = &request.server {
-        if !game.iter().any(|argument| argument == "--server") {
-            let (host, port) = split_server(server);
-            game.push("--server".to_string());
-            game.push(host);
-            game.push("--port".to_string());
-            game.push(port.to_string());
+    if !modern_quick_play {
+        if let Some(server) = &request.server {
+            if !game.iter().any(|argument| argument == "--server") {
+                let (host, port) = split_server(server);
+                game.push("--server".to_string());
+                game.push(host);
+                game.push("--port".to_string());
+                game.push(port.to_string());
+            }
         }
     }
 
