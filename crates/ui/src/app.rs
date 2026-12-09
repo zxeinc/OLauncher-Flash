@@ -391,6 +391,8 @@ pub struct App {
 
     pub installed_only: bool,
 
+    pub server_only: bool,
+
     pub selected_mc: Option<String>,
 
     pub selected_loader: Option<LoaderKind>,
@@ -525,6 +527,8 @@ impl App {
             search: String::new(),
 
             installed_only: false,
+
+            server_only: false,
 
             selected_mc: None,
 
@@ -1735,6 +1739,9 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if !matches!(self.dialog, Dialog::None) {
+            theme::modal_backdrop(ctx);
+        }
         let dialog = std::mem::replace(&mut self.dialog, Dialog::None);
 
         match dialog {
@@ -1755,17 +1762,18 @@ impl App {
 
     fn accounts_dialog(&mut self, ctx: &egui::Context) {
         let mut select = None;
-
         let mut remove = None;
-
         let mut offline = false;
-
         let mut close = false;
-
-        dialog_window(ctx, "Аккаунты", 430.0, |ui| {
-            if self.accounts.accounts().is_empty() {
-                theme::label(ui, "Пока нет ни одного аккаунта", 12.0, theme::MUTED);
-            }
+        dialog_window(ctx, "Аккаунты", 450.0, |ui| {
+            theme::label(ui, "ОФЛАЙН-ВХОД", 9.5, theme::FAINT);
+            theme::label(
+                ui,
+                "Ник и UUID создаются локально. Сервер «Округа» работает в офлайн-режиме.",
+                11.0,
+                theme::MUTED,
+            );
+            ui.add_space(6.0);
 
             for account in self.accounts.accounts() {
                 let selected = self
@@ -1773,76 +1781,118 @@ impl App {
                     .as_ref()
                     .map(|current| current.id == account.id)
                     .unwrap_or(false);
-
                 let (rect, response) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 44.0),
+                    egui::vec2(ui.available_width(), 60.0),
                     egui::Sense::click(),
                 );
-
-                if response.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(8), theme::SURFACE_2);
-                }
-
+                let hover = ui.ctx().animate_bool_with_time(
+                    egui::Id::new(("account-hover", &account.id)),
+                    response.hovered(),
+                    0.12,
+                );
+                let painter = ui.painter();
+                let fill = if selected {
+                    egui::Color32::from_rgba_unmultiplied(214, 164, 76, 24)
+                } else if hover > 0.01 {
+                    theme::SURFACE
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                painter.rect_filled(rect, egui::CornerRadius::same(10), fill);
                 if selected {
-                    ui.painter().rect_stroke(
+                    painter.rect_stroke(
                         rect,
-                        egui::CornerRadius::same(8),
+                        egui::CornerRadius::same(10),
                         egui::Stroke::new(1.0, theme::ACCENT),
                         egui::StrokeKind::Inside,
                     );
                 }
-
-                ui.painter().text(
-                    egui::Pos2::new(rect.left() + 12.0, rect.center().y),
+                let avatar = egui::Rect::from_center_size(
+                    egui::pos2(rect.left() + 34.0, rect.center().y),
+                    egui::vec2(36.0, 36.0),
+                );
+                painter.circle_filled(avatar.center(), 18.0, theme::ACCENT_DIM);
+                painter.text(
+                    avatar.center(),
+                    egui::Align2::CENTER_CENTER,
+                    account
+                        .name
+                        .chars()
+                        .next()
+                        .unwrap_or('?')
+                        .to_uppercase()
+                        .to_string(),
+                    theme::proportional(15.0),
+                    theme::TEXT,
+                );
+                painter.text(
+                    egui::pos2(rect.left() + 62.0, rect.center().y - 8.0),
                     egui::Align2::LEFT_CENTER,
-                    format!("{}  ·  {}", account.name, account.kind.label()),
-                    theme::proportional(13.5),
-                    if selected { theme::TEXT } else { theme::MUTED },
+                    &account.name,
+                    theme::proportional(14.0),
+                    theme::TEXT,
+                );
+                painter.text(
+                    egui::pos2(rect.left() + 62.0, rect.center().y + 10.0),
+                    egui::Align2::LEFT_CENTER,
+                    format!(
+                        "Офлайн-профиль · {}",
+                        &account.uuid[..8.min(account.uuid.len())]
+                    ),
+                    theme::proportional(10.5),
+                    theme::MUTED,
                 );
 
-                let remove_rect = egui::Rect::from_center_size(
-                    egui::Pos2::new(rect.right() - 22.0, rect.center().y),
+                let trash_rect = egui::Rect::from_center_size(
+                    egui::pos2(rect.right() - 24.0, rect.center().y),
                     egui::vec2(30.0, 30.0),
                 );
-
-                let remove_response = ui.interact(
-                    remove_rect,
+                let trash = ui.interact(
+                    trash_rect,
                     egui::Id::new(("remove-account", &account.id)),
                     egui::Sense::click(),
                 );
-
                 theme::icon(
                     ui.painter(),
-                    remove_rect,
+                    trash_rect.shrink(8.0),
                     Icon::Trash,
-                    if remove_response.hovered() {
+                    if trash.hovered() {
                         theme::RED
                     } else {
                         theme::FAINT
                     },
                 );
-
-                if remove_response.clicked() {
+                if selected {
+                    let check = egui::Rect::from_center_size(
+                        egui::pos2(rect.right() - 56.0, rect.center().y),
+                        egui::vec2(16.0, 16.0),
+                    );
+                    theme::icon(ui.painter(), check, Icon::Check, theme::ACCENT);
+                }
+                if trash.clicked() {
                     remove = Some(account.id.clone());
                 }
-
                 if response.clicked() {
                     select = Some(account.id.clone());
                 }
             }
 
-            ui.add_space(4.0);
+            if self.accounts.accounts().is_empty() {
+                theme::surface().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::label(ui, "Пока нет ни одного аккаунта", 12.0, theme::MUTED);
+                });
+            }
 
+            ui.add_space(6.0);
             theme::divider(ui);
-
-            if theme::secondary_button(ui, "Добавить офлайн-профиль", true).clicked()
+            ui.add_space(4.0);
+            if theme::primary_button(ui, "Добавить офлайн-профиль", true, Some(Icon::Plus))
+                .clicked()
             {
                 offline = true;
             }
-
             ui.add_space(2.0);
-
             if theme::secondary_button(ui, "Закрыть", true).clicked() {
                 close = true;
             }
@@ -1851,14 +1901,11 @@ impl App {
         if let Some(id) = select {
             self.select_account(&id);
         }
-
         if let Some(id) = remove {
             self.remove_account(&id);
         }
-
         if offline {
             self.offline_name.clear();
-
             self.dialog = Dialog::Offline;
         } else if !close {
             self.dialog = Dialog::Accounts;
@@ -1867,47 +1914,56 @@ impl App {
 
     fn offline_dialog(&mut self, ctx: &egui::Context) {
         let mut create = false;
-
         let mut cancel = false;
-
-        dialog_window(ctx, "Офлайн-профиль", 360.0, |ui| {
-            theme::label(ui, "Ник для игры", 11.0, theme::MUTED);
-
-            ui.add(
-                egui::TextEdit::singleline(&mut self.offline_name)
-                    .hint_text("Steve")
-                    .desired_width(f32::INFINITY),
-            );
-
+        dialog_window(ctx, "Новый офлайн-профиль", 400.0, |ui| {
+            ui.horizontal(|ui| {
+                let avatar = egui::Rect::from_center_size(
+                    egui::pos2(ui.cursor().left() + 24.0, ui.cursor().top() + 24.0),
+                    egui::vec2(48.0, 48.0),
+                );
+                ui.painter()
+                    .circle_filled(avatar.center(), 24.0, theme::ACCENT_DIM);
+                let initial = self
+                    .offline_name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                ui.painter().text(
+                    avatar.center(),
+                    egui::Align2::CENTER_CENTER,
+                    initial,
+                    theme::proportional(20.0),
+                    theme::TEXT,
+                );
+                ui.add_space(56.0);
+                ui.vertical(|ui| {
+                    theme::label(ui, "Профиль для игры", 13.0, theme::TEXT);
+                    theme::label(ui, "UUID создастся автоматически", 10.5, theme::MUTED);
+                });
+            });
+            ui.add_space(8.0);
+            theme::label(ui, "Ник", 11.0, theme::MUTED);
+            ui.add(egui::TextEdit::singleline(&mut self.offline_name).desired_width(f32::INFINITY));
             theme::label(
                 ui,
-                "1–16 символов: латиница, цифры, подчёркивание",
+                "Например: Steve. 1–16 символов: латиница, цифры, подчёркивание",
                 10.5,
                 theme::FAINT,
             );
-
-            ui.add_space(4.0);
-
-            ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("Создать").color(theme::ACCENT_INK))
-                            .fill(theme::ACCENT),
-                    )
-                    .clicked()
-                {
-                    create = true;
-                }
-
-                if ui.button("Отмена").clicked() {
-                    cancel = true;
-                }
-            });
+            ui.add_space(8.0);
+            if theme::primary_button(ui, "Создать профиль", true, Some(Icon::Check)).clicked()
+            {
+                create = true;
+            }
+            ui.add_space(2.0);
+            if theme::secondary_button(ui, "Отмена", true).clicked() {
+                cancel = true;
+            }
         });
-
         if create {
             let name = self.offline_name.clone();
-
             self.add_offline(&name);
         } else if !cancel {
             self.dialog = Dialog::Offline;

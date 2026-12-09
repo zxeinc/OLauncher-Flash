@@ -19,7 +19,7 @@ pub fn toast(ui: &mut Ui, message: &Message) {
         theme::GREEN
     };
     egui::Area::new(egui::Id::new("toast"))
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-26.0, -22.0))
+        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-26.0, 70.0))
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
             egui::Frame::new()

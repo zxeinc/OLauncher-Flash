@@ -40,6 +40,10 @@ pub fn install(ctx: &egui::Context) {
         MONO.to_string(),
         FontData::from_static(include_bytes!("../assets/fonts/JetBrainsMono.ttf")).into(),
     );
+    fonts.font_data.insert(
+        "lucide".to_string(),
+        FontData::from_static(include_bytes!("../assets/icons/lucide.ttf")).into(),
+    );
     fonts
         .families
         .get_mut(&FontFamily::Proportional)
@@ -53,6 +57,10 @@ pub fn install(ctx: &egui::Context) {
     fonts.families.insert(
         FontFamily::Name(DISPLAY.into()),
         vec![DISPLAY.to_string(), BODY.to_string()],
+    );
+    fonts.families.insert(
+        FontFamily::Name("lucide".into()),
+        vec!["lucide".to_string()],
     );
     ctx.set_fonts(fonts);
 
@@ -88,7 +96,7 @@ pub fn install(ctx: &egui::Context) {
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        widget.corner_radius = CornerRadius::same(8);
+        widget.corner_radius = CornerRadius::same(6);
     }
     style.spacing.item_spacing = egui::vec2(10.0, 10.0);
     style.spacing.button_padding = egui::vec2(16.0, 8.0);
@@ -238,305 +246,61 @@ pub enum Icon {
     Chevron,
     Trash,
     Logs,
+    Server,
+    Snowflake,
+}
+
+impl Icon {
+    pub fn glyph(self) -> char {
+        match self {
+            Self::Home => '\u{e0f5}',
+            Self::Layers => '\u{e529}',
+            Self::Sliders => '\u{e29a}',
+            Self::Play => '\u{e13c}',
+            Self::Download => '\u{e0b2}',
+            Self::Folder => '\u{e0d7}',
+            Self::Search => '\u{e151}',
+            Self::Refresh => '\u{e145}',
+            Self::Plus => '\u{e13d}',
+            Self::Check => '\u{e06c}',
+            Self::User => '\u{e19f}',
+            Self::Chevron => '\u{e06f}',
+            Self::Trash => '\u{e18e}',
+            Self::Logs => '\u{e45f}',
+            Self::Server => '\u{e153}',
+            Self::Snowflake => '\u{e165}',
+        }
+    }
+}
+
+pub fn modal_backdrop(ctx: &egui::Context) {
+    egui::Area::new(egui::Id::new("modal-backdrop"))
+        .order(egui::Order::Middle)
+        .fixed_pos(Pos2::ZERO)
+        .show(ctx, |ui| {
+            let rect = ctx.screen_rect();
+            let response = ui.allocate_rect(rect, Sense::click());
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+            }
+        });
 }
 
 pub fn icon(painter: &egui::Painter, rect: Rect, kind: Icon, color: Color32) {
-    let stroke = Stroke::new(1.6, color);
-    let c = rect.center();
-    let w = rect.width();
-    let h = rect.height();
-    let s = w.min(h);
-    match kind {
-        Icon::Home => {
-            let roof_y = c.y - s * 0.28;
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.34, roof_y),
-                    Pos2::new(c.x, c.y - s * 0.5),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y - s * 0.5),
-                    Pos2::new(c.x + s * 0.34, roof_y),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.26, roof_y),
-                    Pos2::new(c.x - s * 0.26, c.y + s * 0.4),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.26, roof_y),
-                    Pos2::new(c.x + s * 0.26, c.y + s * 0.4),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.26, c.y + s * 0.4),
-                    Pos2::new(c.x + s * 0.26, c.y + s * 0.4),
-                ],
-                stroke,
-            );
-        }
-        Icon::Layers => {
-            for offset in [-s * 0.18, s * 0.06, s * 0.30] {
-                let y = c.y + offset;
-                painter.line_segment(
-                    [Pos2::new(c.x - s * 0.34, y), Pos2::new(c.x, y - s * 0.16)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(c.x, y - s * 0.16), Pos2::new(c.x + s * 0.34, y)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(c.x - s * 0.34, y), Pos2::new(c.x, y + s * 0.14)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(c.x, y + s * 0.14), Pos2::new(c.x + s * 0.34, y)],
-                    stroke,
-                );
-            }
-        }
-        Icon::Sliders => {
-            for (index, knob) in [0.22f32, 0.66, 0.38].iter().enumerate() {
-                let y = c.y - s * 0.3 + index as f32 * s * 0.3;
-                painter.line_segment(
-                    [Pos2::new(c.x - s * 0.36, y), Pos2::new(c.x + s * 0.36, y)],
-                    stroke,
-                );
-                let x = c.x - s * 0.36 + s * 0.72 * knob;
-                painter.circle_filled(Pos2::new(x, y), s * 0.075, color);
-            }
-        }
-        Icon::Play => {
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    Pos2::new(c.x - s * 0.24, c.y - s * 0.34),
-                    Pos2::new(c.x + s * 0.36, c.y),
-                    Pos2::new(c.x - s * 0.24, c.y + s * 0.34),
-                ],
-                color,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Download => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y - s * 0.38),
-                    Pos2::new(c.x, c.y + s * 0.18),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.22, c.y - s * 0.02),
-                    Pos2::new(c.x, c.y + s * 0.2),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.22, c.y - s * 0.02),
-                    Pos2::new(c.x, c.y + s * 0.2),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.3, c.y + s * 0.36),
-                    Pos2::new(c.x + s * 0.3, c.y + s * 0.36),
-                ],
-                stroke,
-            );
-        }
-        Icon::Folder => {
-            let rect = Rect::from_center_size(c, Vec2::new(s * 0.74, s * 0.54));
-            painter.rect_stroke(rect, CornerRadius::same(3), stroke, StrokeKind::Inside);
-            painter.line_segment(
-                [
-                    Pos2::new(rect.left() + s * 0.04, rect.top() - s * 0.1),
-                    Pos2::new(rect.left() + s * 0.3, rect.top() - s * 0.1),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(rect.left() + s * 0.3, rect.top() - s * 0.1),
-                    Pos2::new(rect.left() + s * 0.38, rect.top()),
-                ],
-                stroke,
-            );
-        }
-        Icon::Search => {
-            painter.circle_stroke(c - Vec2::new(s * 0.08, s * 0.08), s * 0.26, stroke);
-            painter.line_segment(
-                [
-                    c + Vec2::new(s * 0.12, s * 0.12),
-                    c + Vec2::new(s * 0.36, s * 0.36),
-                ],
-                stroke,
-            );
-        }
-        Icon::Refresh => {
-            painter.circle_stroke(c, s * 0.3, stroke);
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.18, c.y - s * 0.38),
-                    Pos2::new(c.x + s * 0.36, c.y - s * 0.24),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.36, c.y - s * 0.24),
-                    Pos2::new(c.x + s * 0.2, c.y - s * 0.12),
-                ],
-                stroke,
-            );
-        }
-        Icon::Plus => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.24, c.y),
-                    Pos2::new(c.x + s * 0.24, c.y),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y - s * 0.24),
-                    Pos2::new(c.x, c.y + s * 0.24),
-                ],
-                stroke,
-            );
-        }
-        Icon::Check => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.28, c.y),
-                    Pos2::new(c.x - s * 0.05, c.y + s * 0.24),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.05, c.y + s * 0.24),
-                    Pos2::new(c.x + s * 0.32, c.y - s * 0.26),
-                ],
-                stroke,
-            );
-        }
-        Icon::User => {
-            painter.circle_stroke(c - Vec2::new(0.0, s * 0.12), s * 0.19, stroke);
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.3, c.y + s * 0.38),
-                    Pos2::new(c.x - s * 0.18, c.y + s * 0.12),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.3, c.y + s * 0.38),
-                    Pos2::new(c.x + s * 0.18, c.y + s * 0.12),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.3, c.y + s * 0.38),
-                    Pos2::new(c.x + s * 0.3, c.y + s * 0.38),
-                ],
-                stroke,
-            );
-        }
-        Icon::Chevron => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.1, c.y - s * 0.22),
-                    Pos2::new(c.x + s * 0.14, c.y),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.14, c.y),
-                    Pos2::new(c.x - s * 0.1, c.y + s * 0.22),
-                ],
-                stroke,
-            );
-        }
-        Icon::Trash => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.26, c.y - s * 0.3),
-                    Pos2::new(c.x + s * 0.26, c.y - s * 0.3),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.18, c.y - s * 0.3),
-                    Pos2::new(c.x - s * 0.14, c.y + s * 0.36),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.18, c.y - s * 0.3),
-                    Pos2::new(c.x + s * 0.14, c.y + s * 0.36),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.14, c.y + s * 0.36),
-                    Pos2::new(c.x + s * 0.14, c.y + s * 0.36),
-                ],
-                stroke,
-            );
-        }
-        Icon::Logs => {
-            let rect = Rect::from_center_size(c, Vec2::new(s * 0.66, s * 0.74));
-            painter.rect_stroke(rect, CornerRadius::same(3), stroke, StrokeKind::Inside);
-            for offset in [-0.18f32, 0.0, 0.18] {
-                painter.line_segment(
-                    [
-                        Pos2::new(rect.left() + s * 0.1, c.y + s * offset),
-                        Pos2::new(rect.right() - s * 0.1, c.y + s * offset),
-                    ],
-                    Stroke::new(1.2, color),
-                );
-            }
-        }
-    }
+    let size = rect.width().min(rect.height()) * 0.96;
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        kind.glyph().to_string(),
+        FontId::new(size, FontFamily::Name("lucide".into())),
+        color,
+    );
 }
 
 pub fn logo(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let c = rect.center();
-    let s = rect.width().min(rect.height()) * 0.5;
-    let stroke = Stroke::new(1.7, color);
-    for index in 0..6 {
-        let angle = index as f32 * std::f32::consts::TAU / 6.0;
-        let dir = Vec2::new(angle.cos(), angle.sin());
-        let start = c + dir * s * 0.25;
-        let end = c + dir * s;
-        painter.line_segment([start, end], stroke);
-        let mid = c + dir * s * 0.72;
-        let perpendicular = Vec2::new(-dir.y, dir.x) * s * 0.16;
-        painter.line_segment([mid - perpendicular, mid], stroke);
-        painter.line_segment([mid, mid + perpendicular], stroke);
-    }
-    painter.circle_filled(c, s * 0.12, color);
+    icon(painter, rect, Icon::Snowflake, color);
 }
 
 pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) -> Response {
@@ -591,8 +355,18 @@ pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) 
 }
 
 pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, icon_kind: Option<Icon>) -> Response {
+    primary_button_sized(ui, text, ui.available_width(), enabled, icon_kind)
+}
+
+pub fn primary_button_sized(
+    ui: &mut Ui,
+    text: &str,
+    width: f32,
+    enabled: bool,
+    icon_kind: Option<Icon>,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 48.0),
+        Vec2::new(width, 48.0),
         if enabled {
             Sense::click()
         } else {
@@ -642,7 +416,13 @@ pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, icon_kind: Option<
 }
 
 pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
-    let width = ui.available_width().min(160.0);
+    let text_width = ui.fonts(|fonts| {
+        fonts
+            .layout_no_wrap(text.to_string(), proportional(13.5), TEXT)
+            .size()
+            .x
+    });
+    let width = (text_width + 36.0).max(96.0).min(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(width, 38.0),
         if enabled {

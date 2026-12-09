@@ -171,6 +171,10 @@ fn version_list(app: &mut App, ui: &mut Ui) {
             {
                 app.installed_only = !app.installed_only;
             }
+            if theme::chip(ui, "Сервер Округа", app.server_only, app.pack.is_some()).clicked()
+            {
+                app.server_only = !app.server_only;
+            }
         });
     });
     ui.add_space(6.0);
@@ -185,6 +189,14 @@ fn version_list(app: &mut App, ui: &mut Ui) {
                 || [None, Some(LoaderKind::Fabric), Some(LoaderKind::Quilt)]
                     .iter()
                     .any(|loader| app.spec_installed(&VersionSpec::new((*id).clone(), *loader)))
+        })
+        .filter(|id| {
+            !app.server_only
+                || app
+                    .pack
+                    .as_ref()
+                    .map(|pack| pack.minecraft == **id)
+                    .unwrap_or(false)
         })
         .cloned()
         .collect();
@@ -267,7 +279,12 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
     .filter(|(loader, _)| app.spec_installed(&VersionSpec::new(id.to_string(), *loader)))
     .map(|(_, label)| *label)
     .collect();
-    let mut x = rect.right() - 34.0;
+    let is_server = app
+        .pack
+        .as_ref()
+        .map(|pack| pack.minecraft == id)
+        .unwrap_or(false);
+    let mut x = rect.right() - if is_server { 102.0 } else { 34.0 };
     for tag in installed.iter().rev() {
         painter.text(
             egui::Pos2::new(x, rect.center().y),
@@ -277,6 +294,35 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
             theme::ACCENT,
         );
         x -= 14.0;
+    }
+    if is_server {
+        let pill = egui::Rect::from_center_size(
+            egui::Pos2::new(rect.right() - 62.0, rect.center().y),
+            Vec2::new(62.0, 18.0),
+        );
+        painter.rect_filled(
+            pill,
+            egui::CornerRadius::same(9),
+            egui::Color32::from_rgba_unmultiplied(214, 164, 76, 30),
+        );
+        painter.rect_stroke(
+            pill,
+            egui::CornerRadius::same(9),
+            egui::Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
+            egui::StrokeKind::Inside,
+        );
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(pill.left() + 11.0, pill.center().y),
+            Vec2::splat(10.0),
+        );
+        theme::icon(painter, icon_rect, Icon::Server, theme::ACCENT);
+        painter.text(
+            egui::pos2(pill.left() + 19.0, pill.center().y),
+            egui::Align2::LEFT_CENTER,
+            "СЕРВЕР",
+            theme::proportional(8.5),
+            theme::ACCENT,
+        );
     }
     let chevron = egui::Rect::from_center_size(
         egui::Pos2::new(rect.right() - 16.0, rect.center().y),
@@ -369,17 +415,37 @@ fn details(app: &mut App, ui: &mut Ui) {
             }
         }
 
-        ui.add_space(8.0);
-        theme::status_dot(
-            ui,
-            if ready { theme::GREEN } else { theme::FAINT },
-            if ready {
-                "Скачана"
-            } else {
-                "Не скачана"
-            },
-        );
-        ui.add_space(8.0);
+        let is_server = app
+            .pack
+            .as_ref()
+            .map(|pack| pack.minecraft == minecraft)
+            .unwrap_or(false);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+            ui.painter().circle_filled(
+                dot.center(),
+                3.0,
+                if ready { theme::GREEN } else { theme::FAINT },
+            );
+            theme::label(
+                ui,
+                if ready {
+                    "Скачана"
+                } else {
+                    "Не скачана"
+                },
+                11.0,
+                theme::MUTED,
+            );
+            if is_server {
+                ui.add_space(6.0);
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                theme::icon(ui.painter(), rect, Icon::Server, theme::ACCENT);
+                theme::label(ui, "Сервер Округа", 10.5, theme::ACCENT);
+            }
+        });
+        ui.add_space(6.0);
 
         let label = if app.busy && app.job != JobKind::None {
             if app.job == JobKind::Play {

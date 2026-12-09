@@ -114,7 +114,9 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
     let ready = profile.config.ready || (managed && matches!(app.status, PackStatus::Current));
 
     theme::surface().show(ui, |ui| {
-        ui.set_width(ui.available_width());
+        let width = ui.available_width();
+        ui.set_width(width);
+        ui.set_max_width(width);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -162,41 +164,38 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                 }
             });
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let play = ui
-                    .allocate_ui_with_layout(
-                        Vec2::new(112.0, 44.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            theme::primary_button(
-                                ui,
-                                if ready {
-                                    "Играть"
-                                } else {
-                                    "Установить"
-                                },
-                                !app.busy && !app.playing,
-                                Some(if ready { Icon::Play } else { Icon::Download }),
-                            )
-                            .clicked()
-                        },
-                    )
-                    .inner;
-                if play {
-                    app.play_profile(ui.ctx(), profile.clone());
+            let actions_width = if managed { 174.0 } else { 258.0 };
+            let spacer = (ui.available_width() - actions_width - 18.0).max(0.0);
+            ui.add_space(spacer);
+            ui.horizontal(|ui| {
+                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку")
+                {
+                    App::open_path(&profile.dir);
                 }
                 if !managed {
+                    if icon_button(ui, &profile.config.slug, Icon::Sliders, "Настроить") {
+                        app.dialog = Dialog::Profile(ProfileForm::edit(profile));
+                    }
                     if icon_button(ui, &profile.config.slug, Icon::Trash, "Удалить профиль")
                     {
                         app.dialog = Dialog::DeleteProfile(profile.clone());
                     }
-                    if icon_button(ui, &profile.config.slug, Icon::Sliders, "Настроить") {
-                        app.dialog = Dialog::Profile(ProfileForm::edit(profile));
-                    }
                 }
-                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку")
+                let label = if ready {
+                    "Играть"
+                } else {
+                    "Установить"
+                };
+                if theme::primary_button_sized(
+                    ui,
+                    label,
+                    132.0,
+                    !app.busy && !app.playing,
+                    Some(if ready { Icon::Play } else { Icon::Download }),
+                )
+                .clicked()
                 {
-                    App::open_path(&profile.dir);
+                    app.play_profile(ui.ctx(), profile.clone());
                 }
             });
         });
