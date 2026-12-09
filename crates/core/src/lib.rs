@@ -18,6 +18,7 @@ pub mod paths;
 pub mod pipeline;
 pub mod progress;
 pub mod settings;
+pub mod update;
 
 use anyhow::Result;
 use std::path::PathBuf;

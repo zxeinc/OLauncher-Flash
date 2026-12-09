@@ -106,6 +106,28 @@ fn general(app: &mut App, ui: &mut Ui) {
                     "Закрывать лаунчер после запуска игры",
                 );
             });
+            ui.add_space(12.0);
+            theme::surface().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                theme::title(ui, "Обновления", 18.0);
+                theme::label(
+                    ui,
+                    "Репозиторий GitHub для проверки новых релизов лаунчера.",
+                    11.0,
+                    theme::MUTED,
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.draft.update_repo)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("владелец/репозиторий, например okruga/launcher"),
+                );
+                theme::label(
+                    ui,
+                    "Если версия новее текущей, в сайдбаре появится ссылка на релиз.",
+                    10.5,
+                    theme::FAINT,
+                );
+            });
             save_row(app, ui);
         });
 }

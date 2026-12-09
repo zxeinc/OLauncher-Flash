@@ -49,6 +49,7 @@ fn main() -> eframe::Result<()> {
                 args.accounts,
                 args.new_profile,
                 args.mod_search.clone(),
+                args.crash_demo,
             )
             .map_err(|error| {
                 Box::new(std::io::Error::other(format!("{error:#}")))
@@ -68,6 +69,8 @@ struct Args {
     accounts: bool,
     new_profile: bool,
     mod_search: Option<String>,
+
+    crash_demo: bool,
 }
 impl Args {
     fn parse() -> Self {
@@ -80,6 +83,8 @@ impl Args {
             accounts: false,
             new_profile: false,
             mod_search: None,
+
+            crash_demo: false,
         };
         let mut iterator = std::env::args().skip(1);
         while let Some(argument) = iterator.next() {
@@ -90,6 +95,7 @@ impl Args {
                 "--accounts" => args.accounts = true,
                 "--new-profile" => args.new_profile = true,
                 "--mod-search" => args.mod_search = Some(iterator.next().unwrap_or_default()),
+                "--crash-demo" => args.crash_demo = true,
                 "--settings-tab" => {
                     args.settings_tab = match iterator.next().as_deref() {
                         Some("paths") => SettingsTab::Paths,

@@ -9,6 +9,8 @@ pub struct Settings {
     pub game_dir: Option<PathBuf>,
     /// Прямая HTTPS-ссылка на `okruga.json`. Пусто — локальный файл.
     pub pack_url: Option<String>,
+    /// GitHub-репозиторий для проверки обновлений лаунчера, `owner/repo`.
+    pub update_repo: Option<String>,
     /// Ручной путь к java.exe/javaw.exe.
     pub java_path: Option<PathBuf>,
     pub memory_mb: u32,
@@ -29,6 +31,7 @@ impl Default for Settings {
         Self {
             game_dir: None,
             pack_url: None,
+            update_repo: None,
             java_path: None,
             memory_mb: 4096,
             window_width: 1120,

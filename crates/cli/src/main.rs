@@ -66,6 +66,7 @@ async fn run() -> Result<()> {
         "mods" => search_mods(&launcher, args.get(1).map(String::as_str), &options).await,
         "profile" => create_profile(&launcher, args.get(1).map(String::as_str), &options).await,
         "play-profile" => play_profile(&launcher, args.get(1).map(String::as_str), &options).await,
+        "update" => check_update(&launcher, args.get(1).map(String::as_str)).await,
         other => bail!(
             "неизвестная команда {other}; доступны: doctor, pack, resolve, java, install, launch"
         ),
@@ -395,6 +396,22 @@ fn truncate(value: &str, limit: usize) -> String {
         chars.push('…');
     }
     chars
+}
+
+async fn check_update(launcher: &Launcher, repo: Option<&str>) -> Result<()> {
+    let repo = repo.unwrap_or("PrismLauncher/PrismLauncher");
+    match okruga_core::update::check_github(&launcher.http, repo, env!("CARGO_PKG_VERSION")).await?
+    {
+        Some(update) => {
+            println!("Доступно обновление {}: {}", update.version, update.url);
+            println!("  {}", update.title);
+        }
+        None => println!(
+            "Обновлений нет (текущая версия {})",
+            env!("CARGO_PKG_VERSION")
+        ),
+    }
+    Ok(())
 }
 
 fn console_progress() -> Progress {

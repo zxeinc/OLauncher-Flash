@@ -19,6 +19,7 @@ use okruga_core::manifest::LoaderKind;
 use okruga_core::modrinth::SearchHit;
 
 use okruga_core::pipeline::{Installed, PackStatus};
+use okruga_core::update::UpdateInfo;
 
 use okruga_core::{Launcher, Pack, Progress, ProgressSnapshot, Settings};
 
@@ -127,6 +128,8 @@ impl Message {
 pub struct SettingsDraft {
     pub pack_url: String,
 
+    pub update_repo: String,
+
     pub game_dir: String,
 
     pub java_path: String,
@@ -148,6 +151,8 @@ impl SettingsDraft {
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             pack_url: settings.pack_url.clone().unwrap_or_default(),
+
+            update_repo: settings.update_repo.clone().unwrap_or_default(),
 
             game_dir: settings
                 .game_dir
@@ -177,6 +182,8 @@ impl SettingsDraft {
 
     pub fn apply_to(&self, settings: &mut Settings) {
         settings.pack_url = optional(&self.pack_url);
+
+        settings.update_repo = optional(&self.update_repo);
 
         settings.game_dir = optional(&self.game_dir).map(PathBuf::from);
 
@@ -313,6 +320,8 @@ pub enum Dialog {
     Profile(ProfileForm),
 
     DeleteProfile(Instance),
+
+    Crash { code: i32, log: PathBuf },
 }
 
 pub enum Event {
@@ -347,6 +356,8 @@ pub enum Event {
     ProfileCreated(Result<Instance, String>),
 
     ModSearch(Result<Vec<SearchHit>, String>),
+
+    UpdateAvailable(Option<UpdateInfo>),
 
     InstancesChanged,
 }
@@ -393,6 +404,10 @@ pub struct App {
     pub profiles: Vec<Instance>,
 
     pub installed: Option<Installed>,
+
+    pub update: Option<UpdateInfo>,
+
+    update_checked: bool,
 
     pub java: Option<JavaInstall>,
 
@@ -461,6 +476,8 @@ impl App {
         new_profile: bool,
 
         mod_search: Option<String>,
+
+        crash_demo: bool,
     ) -> anyhow::Result<Self> {
         let launcher = Launcher::new(dir)?;
 
@@ -523,6 +540,10 @@ impl App {
 
             installed: None,
 
+            update: None,
+
+            update_checked: false,
+
             java,
 
             tab,
@@ -573,6 +594,12 @@ impl App {
         if open_accounts {
             app.dialog = Dialog::Accounts;
         }
+        if crash_demo {
+            app.dialog = Dialog::Crash {
+                code: 1,
+                log: app.log_path(),
+            };
+        }
 
         if new_profile {
             let form = ProfileForm::create(
@@ -604,6 +631,8 @@ impl App {
         app.reload_pack(&cc.egui_ctx);
 
         app.load_releases(&cc.egui_ctx);
+
+        app.check_update(&cc.egui_ctx);
 
         Ok(app)
     }
@@ -727,6 +756,34 @@ impl App {
                 quilt,
             });
 
+            ctx_clone.request_repaint();
+        });
+    }
+
+    pub fn check_update(&mut self, ctx: &egui::Context) {
+        if self.update_checked {
+            return;
+        }
+        let Some(repo) = self
+            .launcher
+            .settings
+            .update_repo
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+        else {
+            return;
+        };
+        self.update_checked = true;
+        let http = self.launcher.http.clone();
+        let tx = self.tx.clone();
+        let ctx_clone = ctx.clone();
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        self.runtime.spawn(async move {
+            let info = okruga_core::update::check_github(&http, &repo, &current)
+                .await
+                .ok()
+                .flatten();
+            let _ = tx.send(Event::UpdateAvailable(info));
             ctx_clone.request_repaint();
         });
     }
@@ -1065,6 +1122,10 @@ impl App {
 
                 self.draft = SettingsDraft::from_settings(&self.launcher.settings);
 
+                self.update_checked = false;
+
+                self.check_update(ctx);
+
                 self.reload_pack(ctx);
             }
 
@@ -1373,6 +1434,9 @@ impl App {
                     }
                 },
 
+                Event::UpdateAvailable(info) => {
+                    self.update = info;
+                }
                 Event::InstancesChanged => {
                     self.refresh_instances();
                 }
@@ -1503,6 +1567,40 @@ impl App {
                     );
                 } else {
                     theme::label(ui, "манифест не загружен", 12.0, theme::MUTED);
+                }
+
+                if let Some(update) = self.update.clone() {
+                    ui.add_space(8.0);
+                    let (rect, response) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 28.0),
+                        egui::Sense::click(),
+                    );
+                    if response.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(8),
+                            theme::SURFACE_2,
+                        );
+                    }
+                    theme::icon(
+                        ui.painter(),
+                        egui::Rect::from_center_size(
+                            egui::pos2(rect.left() + 14.0, rect.center().y),
+                            egui::vec2(14.0, 14.0),
+                        ),
+                        Icon::Download,
+                        theme::ACCENT,
+                    );
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 30.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        format!("Обновление {}", update.version),
+                        theme::proportional(11.5),
+                        theme::ACCENT,
+                    );
+                    if response.clicked() {
+                        let _ = webbrowser::open(&update.url);
+                    }
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -1651,6 +1749,7 @@ impl App {
             Dialog::Profile(form) => self.profile_dialog(ctx, form),
 
             Dialog::DeleteProfile(instance) => self.delete_dialog(ctx, instance),
+            Dialog::Crash { code, log } => self.crash_dialog(ctx, code, log),
         }
     }
 
@@ -2138,6 +2237,57 @@ impl App {
             }
         } else if !cancel {
             self.dialog = Dialog::Profile(form);
+        }
+    }
+
+    fn crash_dialog(&mut self, ctx: &egui::Context, code: i32, log: PathBuf) {
+        let mut open_folder = false;
+        let mut open_log = false;
+        let mut close = false;
+        dialog_window(
+            ctx,
+            "Minecraft завершился с ошибкой",
+            480.0,
+            |ui| {
+                ui.label(
+                    egui::RichText::new(format!("Код выхода: {code}"))
+                        .font(theme::proportional(13.0))
+                        .color(theme::RED),
+                );
+                theme::label(
+                    ui,
+                    "Игра закрылась аварийно. Откройте лог, чтобы понять причину.",
+                    11.5,
+                    theme::MUTED,
+                );
+                theme::label(ui, &log.display().to_string(), 9.5, theme::FAINT);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Открыть лог").clicked() {
+                        open_log = true;
+                    }
+                    if ui.button("Папка логов").clicked() {
+                        open_folder = true;
+                    }
+                    if ui.button("Закрыть").clicked() {
+                        close = true;
+                    }
+                });
+            },
+        );
+        if open_log {
+            #[cfg(windows)]
+            let _ = std::process::Command::new("notepad").arg(&log).spawn();
+            #[cfg(not(windows))]
+            let _ = std::process::Command::new("xdg-open").arg(&log).spawn();
+        }
+        if open_folder {
+            if let Some(parent) = log.parent() {
+                App::open_path(parent);
+            }
+        }
+        if !close && !open_log && !open_folder {
+            self.dialog = Dialog::Crash { code, log };
         }
     }
 
