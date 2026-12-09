@@ -11,6 +11,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 fn main() -> eframe::Result<()> {
+    // Один экземпляр лаунчера: порт как локальный мьютекс.
+    let _single_instance = match std::net::TcpListener::bind(("127.0.0.1", 38271)) {
+        Ok(listener) => listener,
+        Err(_) => {
+            let _ = rfd::MessageDialog::new()
+                .set_title("Округа")
+                .set_description("Лаунчер уже запущен. Закройте его или используйте открытое окно.")
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return Ok(());
+        }
+    };
     let args = Args::parse();
     let settings = args
         .dir
