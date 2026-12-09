@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test -p okruga-core
+      - name: Release build
+        run: cargo build --release -p okruga-ui
+      - name: Portable package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/okruga.exe dist/
+          Copy-Item pack/okruga.json dist/
+          Copy-Item pack/portable.txt dist/
+          Copy-Item pack/README.txt dist/
+          Compress-Archive -Path dist/okruga.exe,dist/okruga.json,dist/portable.txt,dist/README.txt -DestinationPath dist/OkrugaLauncher-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okruga-portable
+          path: dist/OkrugaLauncher-portable.zip
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/OkrugaLauncher-portable.zip
+            dist/okruga.exe

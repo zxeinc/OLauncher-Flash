@@ -119,3 +119,13 @@ skipMultiplayerWarning:true
 Проверено: лог 26.3 содержит `Connecting to bobik.sos-al.net, 25565`.
 При первом сетевом запуске Windows может показать запрос брандмауэра для Java —
 это нормально, игроку нужно разрешить доступ.
+
+
+## CI и упаковка
+
+- Добавлен `.github/workflows/build.yml`: Windows, тесты, release-сборка,
+  portable zip, артефакт и публикация к тегам `v*`.
+- Локально: `scripts/build-portable.ps1`.
+- В репозитории появились `pack/okruga.json`, `pack/portable.txt`,
+  `pack/README.txt`, чтобы CI собирал самодостаточный архив.
+- Автоподключение подтверждено (лог `Connecting to bobik.sos-al.net, 25565`).

@@ -33,6 +33,8 @@ cargo run -p okruga-cli -- --dir .dev update PrismLauncher/PrismLauncher
 ```
 
 Release: `cargo build --release -p okruga-ui` → `target/release/okruga.exe`.
+Портативная сборка: `powershell -File scripts/build-portable.ps1` → `dist/OkrugaLauncher-portable.zip`.
+GitHub Actions собирает и прикладывает zip к тегам `v*`.
 
 ## Горячие клавиши
 

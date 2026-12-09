@@ -406,6 +406,29 @@ mod tests {
     }
 
     #[test]
+    fn launch_options_are_forced() {
+        let dir = std::env::temp_dir().join(format!(
+            "okruga-options-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("options.txt"),
+            "onboardAccessibility:true\nskipMultiplayerWarning:false\nfoo:bar\n",
+        )
+        .unwrap();
+        ensure_launch_options(&dir).unwrap();
+        let text = std::fs::read_to_string(dir.join("options.txt")).unwrap();
+        assert!(text.contains("onboardAccessibility:false"));
+        assert!(text.contains("skipMultiplayerWarning:true"));
+        assert!(text.contains("foo:bar"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn placeholders_are_replaced() {
         let values = HashMap::from([("name", "Steve".to_string())]);
         assert_eq!(substitute("Hi ${name}", &values), "Hi Steve");
