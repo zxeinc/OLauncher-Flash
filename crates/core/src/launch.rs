@@ -66,6 +66,34 @@ pub struct GameProcess {
     pub log_path: PathBuf,
 }
 
+/// Убирает первый экран Accessibility и предупреждение мультиплеера, иначе
+/// Quick Play не доходит до подключения к серверу.
+pub fn ensure_launch_options(game_dir: &Path) -> Result<()> {
+    let path = game_dir.join("options.txt");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let defaults = [
+        ("onboardAccessibility", "false"),
+        ("skipMultiplayerWarning", "true"),
+    ];
+    for (key, value) in defaults {
+        let prefix = format!("{key}:");
+        let replacement = format!("{key}:{value}");
+        if let Some(line) = lines
+            .iter_mut()
+            .find(|line| line.trim_start().starts_with(&prefix))
+        {
+            *line = replacement;
+        } else {
+            lines.push(replacement);
+        }
+    }
+    let result = format!("{}\n", lines.join("\n"));
+    std::fs::write(&path, result)
+        .with_context(|| format!("не удалось записать {}", path.display()))?;
+    Ok(())
+}
+
 /// Готовит команду запуска: распаковывает нативы, собирает classpath,
 /// подставляет значения в аргументы Mojang.
 pub fn prepare(

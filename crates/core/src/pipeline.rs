@@ -644,6 +644,7 @@ impl Launcher {
 
         let mut instance = installed.instance.clone();
         instance.touch_played();
+        launch::ensure_launch_options(&instance.dir)?;
         launch::spawn(&prepared, &instance.launcher_log_file())
     }
 
