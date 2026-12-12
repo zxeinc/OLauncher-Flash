@@ -71,7 +71,7 @@ fn library_files(library: &Library, env: &Env, libraries_dir: &Path) -> Vec<Libr
             .or_else(|| maven_path(&library.name))
             .unwrap_or_default();
         let native = is_native(&library.name, &path_text);
-        if !path_text.is_empty() {
+        if !path_text.is_empty() && safe_relative(&path_text) {
             result.push(make_file(
                 &library.name,
                 libraries_dir,
@@ -94,7 +94,7 @@ fn library_files(library: &Library, env: &Env, libraries_dir: &Path) -> Vec<Libr
                 .clone()
                 .or_else(|| maven_path(&coordinate))
                 .unwrap_or_default();
-            if !path_text.is_empty() {
+            if !path_text.is_empty() && safe_relative(&path_text) {
                 result.push(make_file(
                     &library.name,
                     libraries_dir,
@@ -112,6 +112,9 @@ fn library_files(library: &Library, env: &Env, libraries_dir: &Path) -> Vec<Libr
     if result.is_empty() {
         if let Some(base) = library.url.as_deref() {
             if let Some(path) = maven_path(&library.name) {
+                if !safe_relative(&path) {
+                    return result;
+                }
                 let native = is_native(&library.name, &path);
                 let download = Download {
                     path: Some(path.clone()),
@@ -161,6 +164,20 @@ fn is_native(name: &str, artifact_path: &str) -> bool {
     classifier.starts_with("natives-") || artifact_path.contains("-natives-")
 }
 
+/// Относительный путь библиотеки не должен выходить за `libraries/`.
+fn safe_relative(relative: &str) -> bool {
+    let path = Path::new(relative);
+    !path.is_absolute()
+        && !path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+}
+
 fn classifier_coordinate(name: &str, classifier: &str) -> String {
     let mut parts: Vec<&str> = name.split(':').collect();
     if parts.len() >= 4 {
@@ -183,8 +200,19 @@ fn join_url(base: &str, path: &str) -> String {
 pub async fn download(http: &Http, files: &[LibraryFile], progress: &Progress) -> Result<()> {
     let total: u64 = files.iter().filter_map(|file| file.size).sum();
     progress.set_total(total);
+    for file in files.iter().filter(|file| file.url.is_empty()) {
+        if !file.path.is_file() {
+            anyhow::bail!("нет локальной библиотеки {}", file.path.display());
+        }
+        let size = file
+            .size
+            .or_else(|| std::fs::metadata(&file.path).ok().map(|meta| meta.len()))
+            .unwrap_or(0);
+        progress.add(size);
+    }
     let items = files
         .iter()
+        .filter(|file| !file.url.is_empty())
         .map(|file| (file.spec(), file.path.clone()))
         .collect();
     http.download_many(items, 12, progress).await
@@ -257,6 +285,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unsafe_library_paths() {
+        assert!(safe_relative("org/example/lib/1.0/lib-1.0.jar"));
+        assert!(!safe_relative("../escape.jar"));
+        assert!(!safe_relative("org/../../escape.jar"));
+        assert!(!safe_relative("/absolute.jar"));
+        #[cfg(windows)]
+        assert!(!safe_relative("C:/escape.jar"));
+    }
+
+    #[test]
     fn urls_are_joined() {
         assert_eq!(
             join_url("https://maven.fabricmc.net/", "a/b.jar"),
@@ -266,5 +304,34 @@ mod tests {
             join_url("https://maven.fabricmc.net", "a/b.jar"),
             "https://maven.fabricmc.net/a/b.jar"
         );
+    }
+
+    #[tokio::test]
+    async fn download_keeps_local_libraries_without_network() {
+        let dir = std::env::temp_dir().join(format!(
+            "okruga-local-lib-{}-{}",
+            std::process::id(),
+            crate::hashes::now_secs()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("local.jar");
+        std::fs::write(&path, b"local library").unwrap();
+        let file = LibraryFile {
+            name: "optifine:OptiFine:test".to_string(),
+            path: path.clone(),
+            url: String::new(),
+            sha1: None,
+            size: Some(13),
+            classpath: true,
+            native: false,
+            exclude: Vec::new(),
+        };
+        let http = Http::new().unwrap();
+        let progress = Progress::silent();
+        download(&http, &[file], &progress).await.unwrap();
+        assert_eq!(progress.done(), 13);
+        assert_eq!(std::fs::read(&path).unwrap(), b"local library");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

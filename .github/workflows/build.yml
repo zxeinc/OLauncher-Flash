@@ -16,20 +16,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
-        run: cargo test -p okruga-core
+        run: cargo test --workspace
       - name: Release build
-        run: cargo build --release -p okruga-ui
+        run: cargo build --release -p okruga-ui -p okruga-cli
       - name: Portable package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/okruga.exe dist/
-          Copy-Item pack/okruga.json dist/
           Copy-Item pack/portable.txt dist/
           Copy-Item pack/README.txt dist/
-          Compress-Archive -Path dist/okruga.exe,dist/okruga.json,dist/portable.txt,dist/README.txt -DestinationPath dist/OkrugaLauncher-portable.zip
+          Compress-Archive -Path dist/okruga.exe,dist/portable.txt,dist/README.txt -DestinationPath dist/OkrugaLauncher-portable.zip
       - uses: actions/upload-artifact@v4
         with:
           name: okruga-portable

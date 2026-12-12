@@ -7,10 +7,11 @@ use crate::meta::Env;
 use crate::progress::Progress;
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const RUNTIME_MANIFEST_URL: &str =
     "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
@@ -130,6 +131,47 @@ pub fn discover(configured: Option<&Path>, java_root: &Path) -> Vec<JavaInstall>
     installs
 }
 
+type JavaCache = HashMap<String, (Instant, Vec<JavaInstall>)>;
+
+fn java_cache() -> &'static Mutex<JavaCache> {
+    static CACHE: OnceLock<Mutex<JavaCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cache_key(configured: Option<&Path>, java_root: &Path) -> String {
+    format!(
+        "{}|{}",
+        configured
+            .map(|path| path.display().to_string())
+            .unwrap_or_default(),
+        java_root.display()
+    )
+}
+
+/// Кэширует поиск Java на 5 минут: `install_base` не должен запускать probe
+/// всех JDK при каждом запуске игры.
+fn discover_cached(configured: Option<&Path>, java_root: &Path) -> Vec<JavaInstall> {
+    let key = cache_key(configured, java_root);
+    if let Ok(cache) = java_cache().lock() {
+        if let Some((at, installs)) = cache.get(&key) {
+            if at.elapsed() < Duration::from_secs(300) {
+                return installs.clone();
+            }
+        }
+    }
+    let installs = discover(configured, java_root);
+    if let Ok(mut cache) = java_cache().lock() {
+        cache.insert(key, (Instant::now(), installs.clone()));
+    }
+    installs
+}
+
+fn invalidate_cache() {
+    if let Ok(mut cache) = java_cache().lock() {
+        cache.clear();
+    }
+}
+
 fn push_candidate(candidates: &mut Vec<PathBuf>, path: &Path) {
     if path.is_file() {
         candidates.push(path.to_path_buf());
@@ -201,9 +243,12 @@ pub async fn ensure(
     progress: &Progress,
 ) -> Result<JavaInstall> {
     let required = version.java_major().unwrap_or(8);
-    let mut installs = discover(configured, java_root);
+    let mut installs = discover_cached(configured, java_root);
     installs.sort_by_key(|left| left.major);
-    if let Some(install) = installs.iter().find(|install| install.major >= required) {
+    if let Some(install) = installs
+        .iter()
+        .find(|install| install.major == required && install.exe.is_file())
+    {
         return Ok(install.clone());
     }
 
@@ -220,6 +265,7 @@ pub async fn ensure(
 
     progress.set_label(format!("Java {required}: скачивание рантайма"));
     let install = provision(http, &component, java_root, cache_dir, progress).await?;
+    invalidate_cache();
     if install.major < required {
         bail!(
             "установленный рантайм {} старее требуемой Java {required}",
@@ -292,6 +338,9 @@ pub async fn provision(
         };
         let size = raw.get("size").and_then(Value::as_u64);
         let sha1 = raw.get("sha1").and_then(Value::as_str).map(str::to_string);
+        if !safe_relative(relative) {
+            bail!("некорректный путь файла рантайма: {relative}");
+        }
         let destination = target.join(Path::new(relative));
         total += size.unwrap_or(0);
         let spec = FileSpec::new(url)
@@ -327,15 +376,35 @@ pub async fn provision(
         .map(|name| target.join("bin").join(name))
         .find(|path| path.is_file())
         .with_context(|| format!("в рантайме {component} нет bin/java.exe"))?;
-    probe(&exe).with_context(|| format!("не удалось запустить {}", exe.display()))
+    let install = probe(&exe).with_context(|| format!("не удалось запустить {}", exe.display()))?;
+    invalidate_cache();
+    Ok(install)
 }
 
 fn safe_component(value: &str) -> bool {
     !value.is_empty()
+        && value != "."
+        && value != ".."
+        && !value.contains("..")
         && value.len() <= 64
         && value
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Относительный путь файла рантайма не должен выходить за папку Java.
+fn safe_relative(relative: &str) -> bool {
+    let path = Path::new(relative);
+    !relative.is_empty()
+        && !path.is_absolute()
+        && !path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
 }
 
 /// Небольшая пауза, чтобы не дёргать антивирус при массовом запуске Java.
@@ -358,5 +427,20 @@ mod tests {
     fn quoted_fallback() {
         let text = "openjdk version \"21.0.1\" 2023-10-17";
         assert_eq!(quoted_version(text).as_deref(), Some("21.0.1"));
+    }
+
+    #[test]
+    fn rejects_unsafe_runtime_paths() {
+        assert!(safe_component("java-runtime-epsilon"));
+        assert!(!safe_component(".."));
+        assert!(!safe_component("."));
+        assert!(!safe_component("bad/component"));
+        assert!(safe_relative("bin/java.exe"));
+        assert!(safe_relative("lib/modules"));
+        assert!(!safe_relative("../escape.exe"));
+        assert!(!safe_relative("bin/../../escape.exe"));
+        assert!(!safe_relative("/abs/java.exe"));
+        #[cfg(windows)]
+        assert!(!safe_relative("C:/escape.exe"));
     }
 }

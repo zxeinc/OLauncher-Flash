@@ -52,6 +52,7 @@ pub fn loader_label(kind: LoaderKind) -> &'static str {
         LoaderKind::Quilt => "Quilt",
         LoaderKind::Forge => "Forge",
         LoaderKind::NeoForge => "NeoForge",
+        LoaderKind::OptiFine => "OptiFine",
     }
 }
 

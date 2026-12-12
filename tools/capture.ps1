@@ -36,6 +36,7 @@ public class CaptureWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out CaptureRect rect);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
 
     public static IntPtr Find(uint pid, string part) {
         IntPtr found = IntPtr.Zero;
@@ -94,7 +95,12 @@ if ($needsMove) {
 
 $bitmap = New-Object System.Drawing.Bitmap($width, $height)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+$hdc = $graphics.GetHdc()
+$printed = [CaptureWindow]::PrintWindow($hwnd, $hdc, 2)
+$graphics.ReleaseHdc($hdc)
+if (-not $printed) {
+    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+}
 
 if ($Crop -ne "") {
     $parts = $Crop.Split(",") | ForEach-Object { [int]$_.Trim() }

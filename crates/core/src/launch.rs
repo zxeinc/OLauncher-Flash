@@ -46,8 +46,6 @@ pub struct LaunchRequest {
     pub memory_mb: u32,
     pub width: u32,
     pub height: u32,
-    /// `host` или `host:port`. `None` — обычное меню игры.
-    pub server: Option<String>,
     pub extra_jvm: Vec<String>,
     pub extra_game: Vec<String>,
     pub demo: bool,
@@ -66,34 +64,6 @@ pub struct GameProcess {
     pub log_path: PathBuf,
 }
 
-/// Убирает первый экран Accessibility и предупреждение мультиплеера, иначе
-/// Quick Play не доходит до подключения к серверу.
-pub fn ensure_launch_options(game_dir: &Path) -> Result<()> {
-    let path = game_dir.join("options.txt");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    let defaults = [
-        ("onboardAccessibility", "false"),
-        ("skipMultiplayerWarning", "true"),
-    ];
-    for (key, value) in defaults {
-        let prefix = format!("{key}:");
-        let replacement = format!("{key}:{value}");
-        if let Some(line) = lines
-            .iter_mut()
-            .find(|line| line.trim_start().starts_with(&prefix))
-        {
-            *line = replacement;
-        } else {
-            lines.push(replacement);
-        }
-    }
-    let result = format!("{}\n", lines.join("\n"));
-    std::fs::write(&path, result)
-        .with_context(|| format!("не удалось записать {}", path.display()))?;
-    Ok(())
-}
-
 /// Готовит команду запуска: распаковывает нативы, собирает classpath,
 /// подставляет значения в аргументы Mojang.
 pub fn prepare(
@@ -101,7 +71,7 @@ pub fn prepare(
     libraries: &[LibraryFile],
     logging_file: Option<&Path>,
 ) -> Result<PreparedCommand> {
-    let mut env = Env::current();
+    let env = Env::current();
     let mut vanilla_jvm: Vec<String> = request
         .version
         .arguments
@@ -203,36 +173,6 @@ pub fn prepare(
         values.insert("path", path.to_string_lossy().to_string());
     }
 
-    let quick_play_address = request.server.as_ref().map(|server| {
-        let (host, port) = split_server(server);
-        if host.contains(':') {
-            format!("[{host}]:{port}")
-        } else {
-            format!("{host}:{port}")
-        }
-    });
-    let modern_quick_play = request.version.arguments.game.iter().any(|argument| {
-        let values = match argument {
-            crate::meta::model::Argument::Plain(value) => vec![value.clone()],
-            crate::meta::model::Argument::Conditional { value, .. } => value.to_vec(),
-        };
-        values.iter().any(|value| value == "--quickPlayMultiplayer")
-    });
-    if modern_quick_play {
-        if let Some(address) = &quick_play_address {
-            env.features
-                .insert("is_quick_play_multiplayer".to_string(), true);
-            env.features
-                .insert("has_quick_plays_support".to_string(), true);
-            values.insert("quickPlayMultiplayer", address.clone());
-            let path = request.game_dir.join("logs").join("quickplay.json");
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            values.insert("quickPlayPath", path.to_string_lossy().to_string());
-        }
-    }
-
     let mut jvm: Vec<String> = vec![
         format!("-Xmx{}M", request.memory_mb.clamp(512, 65536)),
         format!("-Xms{}M", request.memory_mb.clamp(512, 1024)),
@@ -260,26 +200,25 @@ pub fn prepare(
     };
     game.extend(request.extra_game.iter().cloned());
 
-    if !modern_quick_play {
-        if let Some(server) = &request.server {
-            if !game.iter().any(|argument| argument == "--server") {
-                let (host, port) = split_server(server);
-                game.push("--server".to_string());
-                game.push(host);
-                game.push("--port".to_string());
-                game.push(port.to_string());
-            }
-        }
-    }
-
     if request.version.main_class.is_empty() {
         bail!("в метаданных версии нет mainClass");
     }
 
-    let jvm: Vec<String> = jvm
-        .iter()
-        .map(|argument| substitute(argument, &values))
-        .collect();
+    let jvm: Vec<String> = {
+        // `${version_name}` в JVM-аргументах — имя jar клиента, а не подпись
+        // профиля: NeoForge строит из него `-DignoreList=client-extra,<jar>`.
+        let mut jvm_values = values.clone();
+        let jar_name = request
+            .client_jar
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or(&request.version.id)
+            .to_string();
+        jvm_values.insert("version_name", jar_name);
+        jvm.iter()
+            .map(|argument| substitute(argument, &jvm_values))
+            .collect()
+    };
     let game: Vec<String> = game
         .iter()
         .map(|argument| substitute(argument, &values))
@@ -305,24 +244,6 @@ fn substitute(argument: &str, values: &HashMap<&str, String>) -> String {
         }
     }
     result
-}
-
-fn split_server(address: &str) -> (String, u16) {
-    if let Some(rest) = address.strip_prefix('[') {
-        if let Some((host, tail)) = rest.split_once(']') {
-            let port = tail
-                .strip_prefix(':')
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(25565);
-            return (host.to_string(), port);
-        }
-    }
-    match address.rsplit_once(':') {
-        Some((host, port)) if !host.contains(':') => {
-            (host.to_string(), port.parse().unwrap_or(25565))
-        }
-        _ => (address.to_string(), 25565),
-    }
 }
 
 /// Запускает Java, перенаправляя stdout/stderr в лог инстанса.
@@ -392,40 +313,36 @@ where
 mod tests {
     use super::*;
 
-    #[test]
-    fn servers_are_split() {
-        assert_eq!(
-            split_server("play.example.net"),
-            ("play.example.net".into(), 25565)
-        );
-        assert_eq!(
-            split_server("play.example.net:25566"),
-            ("play.example.net".into(), 25566)
-        );
-        assert_eq!(split_server("[::1]:25565"), ("::1".into(), 25565));
-    }
-
-    #[test]
-    fn launch_options_are_forced() {
+    fn request() -> LaunchRequest {
         let dir = std::env::temp_dir().join(format!(
-            "okruga-options-test-{}",
+            "okruga-launch-test-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("options.txt"),
-            "onboardAccessibility:true\nskipMultiplayerWarning:false\nfoo:bar\n",
-        )
-        .unwrap();
-        ensure_launch_options(&dir).unwrap();
-        let text = std::fs::read_to_string(dir.join("options.txt")).unwrap();
-        assert!(text.contains("onboardAccessibility:false"));
-        assert!(text.contains("skipMultiplayerWarning:true"));
-        assert!(text.contains("foo:bar"));
-        std::fs::remove_dir_all(dir).unwrap();
+        LaunchRequest {
+            java: PathBuf::from("java.exe"),
+            game_dir: dir.join("game"),
+            assets_dir: dir.join("assets"),
+            libraries_dir: dir.join("libraries"),
+            natives_dir: dir.join("natives"),
+            client_jar: dir.join("client.jar"),
+            version: crate::meta::Version {
+                id: "1.21.1".to_string(),
+                main_class: "net.minecraft.client.main.Main".to_string(),
+                ..Default::default()
+            },
+            version_name: "1.21.1".to_string(),
+            memory_mb: 2048,
+            width: 1280,
+            height: 720,
+            extra_jvm: Vec::new(),
+            extra_game: Vec::new(),
+            demo: false,
+            account: LaunchAccount::offline("Steve"),
+        }
     }
 
     #[test]
@@ -433,5 +350,40 @@ mod tests {
         let values = HashMap::from([("name", "Steve".to_string())]);
         assert_eq!(substitute("Hi ${name}", &values), "Hi Steve");
         assert_eq!(substitute("${unknown}", &values), "${unknown}");
+    }
+
+    #[test]
+    fn launch_has_no_server_or_quick_play() {
+        let prepared = prepare(&request(), &[], None).unwrap();
+        assert!(!prepared.args.iter().any(|arg| arg == "--server"));
+        assert!(!prepared.args.iter().any(|arg| arg == "--port"));
+        assert!(!prepared.args.iter().any(|arg| arg.contains("quickPlay")));
+    }
+
+    #[test]
+    fn jvm_version_name_is_client_jar_name() {
+        use crate::meta::model::Argument;
+
+        let mut request = request();
+        request.version_name = "NeoForge Test".to_string();
+        request.client_jar = request.game_dir.join("1.21.1.jar");
+        request.version.arguments.jvm = vec![Argument::Plain(
+            "-DignoreList=client-extra,${version_name}.jar".to_string(),
+        )];
+        request.version.arguments.game = vec![
+            Argument::Plain("--version".to_string()),
+            Argument::Plain("${version_name}".to_string()),
+        ];
+        let prepared = prepare(&request, &[], None).unwrap();
+        assert!(prepared
+            .args
+            .iter()
+            .any(|arg| arg == "-DignoreList=client-extra,1.21.1.jar"));
+        let index = prepared
+            .args
+            .iter()
+            .position(|arg| arg == "--version")
+            .unwrap();
+        assert_eq!(prepared.args[index + 1], "NeoForge Test");
     }
 }

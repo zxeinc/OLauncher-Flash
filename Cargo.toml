@@ -21,6 +21,7 @@ hex = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 md-5 = "0.10"
 log = "0.4"
+fs2 = "0.4"
 
 [profile.release]
 opt-level = 3

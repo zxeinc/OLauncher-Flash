@@ -21,6 +21,50 @@ pub const ACCENT_DIM: Color32 = Color32::from_rgb(120, 92, 44);
 pub const ACCENT_INK: Color32 = Color32::from_rgb(26, 20, 9);
 pub const GREEN: Color32 = Color32::from_rgb(126, 176, 138);
 pub const RED: Color32 = Color32::from_rgb(210, 110, 96);
+pub const FOCUS: Color32 = Color32::from_rgb(240, 244, 238);
+
+/// Ответ кастомного виджета: `.clicked()` учитывает и мышь, и Enter/Space.
+pub struct ActionResponse {
+    response: Response,
+    activated: bool,
+}
+
+impl ActionResponse {
+    pub fn clicked(&self) -> bool {
+        self.activated
+    }
+}
+
+impl std::ops::Deref for ActionResponse {
+    type Target = Response;
+
+    fn deref(&self) -> &Self::Target {
+        &self.response
+    }
+}
+
+fn keyboard_activated(ui: &Ui, response: &Response) -> bool {
+    let pressed = response.has_focus()
+        && ui.input(|input| {
+            input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space)
+        });
+    if pressed {
+        ui.input_mut(|input| {
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+        });
+    }
+    response.clicked() || pressed
+}
+
+fn draw_focus_ring(ui: &Ui, rect: Rect, radius: u8, inset: f32) {
+    ui.painter().rect_stroke(
+        rect.shrink(inset),
+        CornerRadius::same(radius),
+        Stroke::new(1.5, FOCUS),
+        StrokeKind::Inside,
+    );
+}
 
 const DISPLAY: &str = "display";
 const BODY: &str = "body";
@@ -246,8 +290,9 @@ pub enum Icon {
     Chevron,
     Trash,
     Logs,
-    Server,
     Snowflake,
+    Builds,
+    Mods,
 }
 
 impl Icon {
@@ -267,8 +312,9 @@ impl Icon {
             Self::Chevron => '\u{e06f}',
             Self::Trash => '\u{e18e}',
             Self::Logs => '\u{e45f}',
-            Self::Server => '\u{e153}',
             Self::Snowflake => '\u{e165}',
+            Self::Builds => '\u{e36a}',
+            Self::Mods => '\u{e129}',
         }
     }
 }
@@ -303,15 +349,34 @@ pub fn logo(painter: &egui::Painter, rect: Rect, color: Color32) {
     icon(painter, rect, Icon::Snowflake, color);
 }
 
-pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) -> Response {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
-    let selected_t = ui
-        .ctx()
-        .animate_bool_with_time(egui::Id::new((id, "sel")), selected, 0.16);
-    let hover_t =
+pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) -> ActionResponse {
+    nav_item_enabled(ui, id, kind, label, selected, true)
+}
+
+pub fn nav_item_enabled(
+    ui: &mut Ui,
+    id: &str,
+    kind: Icon,
+    label: &str,
+    selected: bool,
+    enabled: bool,
+) -> ActionResponse {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 42.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let selected_t =
         ui.ctx()
-            .animate_bool_with_time(egui::Id::new((id, "hover")), response.hovered(), 0.12);
+            .animate_bool_with_time(egui::Id::new((id, "sel")), selected && enabled, 0.16);
+    let hover_t = ui.ctx().animate_bool_with_time(
+        egui::Id::new((id, "hover")),
+        response.hovered() && enabled,
+        0.12,
+    );
     let painter = ui.painter();
     if selected_t > 0.01 {
         painter.rect_filled(
@@ -339,22 +404,46 @@ pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) 
         painter,
         icon_rect,
         kind,
-        if selected { ACCENT } else { MUTED },
+        if !enabled {
+            FAINT
+        } else if selected {
+            ACCENT
+        } else {
+            MUTED
+        },
     );
     painter.text(
         Pos2::new(rect.left() + 42.0, rect.center().y),
         Align2::LEFT_CENTER,
         label,
         proportional(14.0),
-        if selected { TEXT } else { MUTED },
+        if !enabled {
+            FAINT
+        } else if selected {
+            TEXT
+        } else {
+            MUTED
+        },
     );
-    if response.hovered() {
+    if response.hovered() && enabled {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    response
+    if enabled && response.has_focus() {
+        draw_focus_ring(ui, rect, 9, 1.0);
+    }
+    let activated = keyboard_activated(ui, &response);
+    ActionResponse {
+        response,
+        activated,
+    }
 }
 
-pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, icon_kind: Option<Icon>) -> Response {
+pub fn primary_button(
+    ui: &mut Ui,
+    text: &str,
+    enabled: bool,
+    icon_kind: Option<Icon>,
+) -> ActionResponse {
     primary_button_sized(ui, text, ui.available_width(), enabled, icon_kind)
 }
 
@@ -364,7 +453,7 @@ pub fn primary_button_sized(
     width: f32,
     enabled: bool,
     icon_kind: Option<Icon>,
-) -> Response {
+) -> ActionResponse {
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(width, 48.0),
         if enabled {
@@ -412,10 +501,17 @@ pub fn primary_button_sized(
     if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    response
+    if enabled && response.has_focus() {
+        draw_focus_ring(ui, rect, 8, 2.0);
+    }
+    let activated = keyboard_activated(ui, &response);
+    ActionResponse {
+        response,
+        activated,
+    }
 }
 
-pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> ActionResponse {
     let text_width = ui.fonts(|fonts| {
         fonts
             .layout_no_wrap(text.to_string(), proportional(13.5), TEXT)
@@ -462,10 +558,17 @@ pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    response
+    if enabled && response.has_focus() {
+        draw_focus_ring(ui, rect, 9, 1.0);
+    }
+    let activated = keyboard_activated(ui, &response);
+    ActionResponse {
+        response,
+        activated,
+    }
 }
 
-pub fn chip(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> Response {
+pub fn chip(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> ActionResponse {
     let width = ui.fonts(|fonts| {
         fonts
             .layout_no_wrap(text.to_string(), proportional(12.5), TEXT)
@@ -514,7 +617,14 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> Response 
     if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    response
+    if enabled && response.has_focus() {
+        draw_focus_ring(ui, rect, 8, 1.0);
+    }
+    let activated = keyboard_activated(ui, &response);
+    ActionResponse {
+        response,
+        activated,
+    }
 }
 
 pub fn progress(ui: &mut Ui, fraction: f32, stage: &str, detail: &str) {
@@ -567,4 +677,122 @@ pub fn lerp(from: Color32, to: Color32, t: f32) -> Color32 {
         blend(from.g(), to.g()),
         blend(from.b(), to.b()),
     )
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+    use eframe::egui;
+
+    fn raw(events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput {
+            focused: true,
+            events,
+            ..Default::default()
+        }
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn enter_activates_focused_primary_button() {
+        let ctx = egui::Context::default();
+        let mut id = None;
+        let _ = ctx.run(raw(vec![]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let response = primary_button_sized(ui, "OK", 120.0, true, None);
+                id = Some(response.id);
+                assert!(!response.clicked());
+            });
+        });
+        let id = id.expect("button id");
+        ctx.memory_mut(|memory| memory.request_focus(id));
+
+        let mut clicked = false;
+        let _ = ctx.run(raw(vec![key(egui::Key::Enter)]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let response = primary_button_sized(ui, "OK", 120.0, true, None);
+                clicked = response.clicked();
+            });
+        });
+        assert!(clicked);
+    }
+
+    #[test]
+    fn tab_focuses_custom_widgets_and_space_activates() {
+        let ctx = egui::Context::default();
+        let mut ids = Vec::new();
+        let _ = ctx.run(raw(vec![]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let first = primary_button_sized(ui, "One", 100.0, true, None);
+                let second = secondary_button(ui, "Two", true);
+                let third = chip(ui, "Three", false, true);
+                ids = vec![first.id, second.id, third.id];
+            });
+        });
+        assert_eq!(ids.len(), 3);
+        assert!(ctx.memory(|memory| memory.focused()).is_none());
+
+        let _ = ctx.run(raw(vec![key(egui::Key::Tab)]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                primary_button_sized(ui, "One", 100.0, true, None);
+                secondary_button(ui, "Two", true);
+                chip(ui, "Three", false, true);
+            });
+        });
+        let focused = ctx.memory(|memory| memory.focused()).expect("tab focus");
+        assert!(ids.contains(&focused), "focus went to an unexpected widget");
+
+        let _ = ctx.run(raw(vec![key(egui::Key::Tab)]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                primary_button_sized(ui, "One", 100.0, true, None);
+                secondary_button(ui, "Two", true);
+                chip(ui, "Three", false, true);
+            });
+        });
+        let next = ctx
+            .memory(|memory| memory.focused())
+            .expect("second tab focus");
+        assert!(ids.contains(&next));
+        assert_ne!(focused, next, "Tab did not move focus");
+
+        let mut clicked = false;
+        let _ = ctx.run(raw(vec![key(egui::Key::Space)]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                clicked = primary_button_sized(ui, "One", 100.0, true, None).clicked()
+                    || secondary_button(ui, "Two", true).clicked()
+                    || chip(ui, "Three", false, true).clicked();
+            });
+        });
+        assert!(clicked);
+    }
+
+    #[test]
+    fn disabled_widget_is_not_focusable() {
+        let ctx = egui::Context::default();
+        let mut id = None;
+        let _ = ctx.run(raw(vec![]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let response = primary_button_sized(ui, "Off", 100.0, false, None);
+                id = Some(response.id);
+            });
+        });
+        let id = id.unwrap();
+        ctx.memory_mut(|memory| memory.request_focus(id));
+        let mut clicked = false;
+        let _ = ctx.run(raw(vec![key(egui::Key::Enter)]), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                clicked = primary_button_sized(ui, "Off", 100.0, false, None).clicked();
+            });
+        });
+        assert!(!clicked);
+    }
 }

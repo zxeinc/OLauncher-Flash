@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     /// Каталог игровых данных. Пусто — `<root>/game`.
     pub game_dir: Option<PathBuf>,
-    /// Прямая HTTPS-ссылка на `okruga.json`. Пусто — локальный файл.
-    pub pack_url: Option<String>,
     /// GitHub-репозиторий для проверки обновлений лаунчера, `owner/repo`.
     pub update_repo: Option<String>,
     /// Ручной путь к java.exe/javaw.exe.
@@ -24,13 +22,13 @@ pub struct Settings {
     pub ely_client_id: String,
     pub last_account: Option<String>,
     pub close_on_launch: bool,
+    pub animations: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             game_dir: None,
-            pack_url: None,
             update_repo: None,
             java_path: None,
             memory_mb: 4096,
@@ -42,6 +40,7 @@ impl Default for Settings {
             ely_client_id: String::new(),
             last_account: None,
             close_on_launch: false,
+            animations: true,
         }
     }
 }

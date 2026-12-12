@@ -2,79 +2,37 @@ use crate::app::{App, JobKind};
 use crate::theme::{self, Icon};
 use eframe::egui::{self, Align, Layout, Sense, Ui, Vec2};
 use okruga_core::catalog::VersionSpec;
+use okruga_core::instance::InstanceKind;
 use okruga_core::manifest::LoaderKind;
 
 pub fn home(app: &mut App, ui: &mut Ui) {
-    views_header(app, ui);
-
-    if let Some(pack) = app.pack.clone() {
-        theme::surface().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    theme::label(ui, "СБОРКА СЕРВЕРА", 10.0, theme::FAINT);
-                    ui.label(
-                        egui::RichText::new(format!("Округа · ревизия {}", pack.revision))
-                            .font(theme::display(19.0))
-                            .color(theme::TEXT),
-                    );
-                    let loader = pack
-                        .loader
-                        .as_ref()
-                        .map(|loader| loader.kind.as_str().to_string())
-                        .unwrap_or_else(|| "vanilla".to_string());
-                    theme::label(
-                        ui,
-                        &format!(
-                            "Minecraft {} · {} · {}",
-                            pack.minecraft,
-                            loader,
-                            pack.server_address("bobik.sos-al.net")
-                        ),
-                        11.0,
-                        theme::MUTED,
-                    );
-                    let (color, text) = match app.status {
-                        okruga_core::pipeline::PackStatus::Current => (theme::GREEN, "готова"),
-                        okruga_core::pipeline::PackStatus::Update { .. } => {
-                            (theme::ACCENT, "есть обновление")
-                        }
-                        okruga_core::pipeline::PackStatus::Missing => {
-                            (theme::FAINT, "не установлена")
-                        }
-                    };
-                    theme::status_dot(ui, color, text);
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if app.busy {
-                        "ПОДОЖДИТЕ…"
-                    } else if app.playing {
-                        "ИГРА ИДЁТ"
-                    } else {
-                        "Играть на сервере"
-                    };
-                    let clicked = ui
-                        .allocate_ui_with_layout(
-                            Vec2::new(210.0, 48.0),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                theme::primary_button(
-                                    ui,
-                                    label,
-                                    !app.busy && !app.playing,
-                                    Some(Icon::Play),
-                                )
-                                .clicked()
-                            },
-                        )
-                        .inner;
-                    if clicked {
-                        app.play_pack(ui.ctx());
-                    }
-                });
-            });
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            theme::title(ui, "Главная", 29.0);
+            theme::label(
+                ui,
+                "Версии Minecraft, загрузчики и запуск игры",
+                12.0,
+                theme::MUTED,
+            );
         });
-        ui.add_space(14.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if icon_button(ui, "refresh-releases", Icon::Refresh, "Обновить список") && !app.busy
+            {
+                app.refresh_instances();
+                app.load_releases(ui.ctx(), true);
+            }
+            if let Some(release) = &app.selected_mc {
+                theme::label(ui, release, 12.0, theme::FAINT);
+            }
+        });
+    });
+    ui.add_space(12.0);
+    if let Some(last) = app.last_played.clone() {
+        last_played_card(app, ui, &last);
+        ui.add_space(12.0);
+    } else {
+        ui.add_space(6.0);
     }
 
     if let Some(error) = &app.releases_error {
@@ -84,7 +42,7 @@ pub fn home(app: &mut App, ui: &mut Ui) {
             theme::label(ui, &error, 12.0, theme::RED);
             ui.add_space(6.0);
             if theme::secondary_button(ui, "Повторить", true).clicked() {
-                app.load_releases(ui.ctx());
+                app.load_releases(ui.ctx(), true);
             }
         });
         return;
@@ -99,10 +57,9 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     }
 
     let width = ui.available_width();
-    let details_width = 310.0;
+    let details_width = 330.0;
     let list_width = (width - details_width - 22.0).max(380.0);
     let height = ui.available_height();
-
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
             Vec2::new(list_width, height),
@@ -118,32 +75,83 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn views_header(app: &mut App, ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            theme::title(ui, "Главная", 29.0);
-            theme::label(
-                ui,
-                "Релизы Minecraft, быстрый запуск и выбранный загрузчик",
-                12.0,
-                theme::MUTED,
-            );
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icon_button(ui, "refresh-releases", Icon::Refresh, "Обновить список") && !app.busy
-            {
-                app.load_releases(ui.ctx());
-            }
-            if let Some(release) = &app.selected_mc {
-                theme::label(ui, release, 12.0, theme::FAINT);
-            }
+fn last_played_card(app: &mut App, ui: &mut Ui, last: &okruga_core::instance::Instance) {
+    theme::surface().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                let header = match last.config.last_played_at {
+                    Some(played_at) => format!(
+                        "ПОСЛЕДНИЙ ЗАПУСК · {}",
+                        format_ago(okruga_core::hashes::now_secs().saturating_sub(played_at))
+                    ),
+                    None => "ПОСЛЕДНИЙ ЗАПУСК".to_string(),
+                };
+                theme::label(ui, &header, 10.0, theme::FAINT);
+                ui.horizontal(|ui| {
+                    let name = if last.config.name.chars().count() > 36 {
+                        format!("{}…", last.config.name.chars().take(35).collect::<String>())
+                    } else {
+                        last.config.name.clone()
+                    };
+                    theme::title(ui, &name, 19.0);
+                    let kind = match last.config.kind {
+                        InstanceKind::Main => "основной профиль",
+                        InstanceKind::Personal => "личный профиль",
+                        InstanceKind::Build => "сборка",
+                        InstanceKind::Quick => "быстрая версия",
+                        InstanceKind::Managed => "профиль",
+                    };
+                    theme::label(ui, kind, 10.0, theme::FAINT);
+                });
+                let loader = last
+                    .config
+                    .loader
+                    .as_ref()
+                    .map(|loader| format!("{} {}", loader.kind.label(), loader.version))
+                    .unwrap_or_else(|| "Vanilla".to_string());
+                let mods = if last.config.mods.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {} мод(ов)", last.config.mods.len())
+                };
+                theme::label(
+                    ui,
+                    &format!("Minecraft {} · {}{}", last.config.minecraft, loader, mods),
+                    11.5,
+                    theme::MUTED,
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::primary_button_sized(
+                    ui,
+                    "Продолжить",
+                    180.0,
+                    !app.busy && !app.playing,
+                    Some(Icon::Play),
+                )
+                .clicked()
+                {
+                    app.play_profile(ui.ctx(), last.clone());
+                }
+            });
         });
     });
-    ui.add_space(18.0);
+}
+
+fn format_ago(seconds: u64) -> String {
+    if seconds < 60 {
+        "только что".to_string()
+    } else if seconds < 3600 {
+        format!("{} мин назад", seconds / 60)
+    } else if seconds < 86_400 {
+        format!("{} ч назад", seconds / 3600)
+    } else {
+        format!("{} дн назад", seconds / 86_400)
+    }
 }
 
 fn version_list(app: &mut App, ui: &mut Ui) {
-    // Поиск
     egui::Frame::new()
         .fill(theme::SURFACE)
         .stroke(egui::Stroke::new(1.0, theme::BORDER))
@@ -164,16 +172,16 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        let total = app.releases.len();
-        theme::label(ui, &format!("{total} релизов"), 11.0, theme::FAINT);
+        theme::label(
+            ui,
+            &format!("{} релизов", app.releases.len()),
+            11.0,
+            theme::FAINT,
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::chip(ui, "Только установленные", app.installed_only, true).clicked()
             {
                 app.installed_only = !app.installed_only;
-            }
-            if theme::chip(ui, "Сервер Округа", app.server_only, app.pack.is_some()).clicked()
-            {
-                app.server_only = !app.server_only;
             }
         });
     });
@@ -186,17 +194,16 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         .filter(|id| query.is_empty() || id.to_lowercase().contains(&query))
         .filter(|id| {
             !app.installed_only
-                || [None, Some(LoaderKind::Fabric), Some(LoaderKind::Quilt)]
-                    .iter()
-                    .any(|loader| app.spec_installed(&VersionSpec::new((*id).clone(), *loader)))
-        })
-        .filter(|id| {
-            !app.server_only
-                || app
-                    .pack
-                    .as_ref()
-                    .map(|pack| pack.minecraft == **id)
-                    .unwrap_or(false)
+                || [
+                    None,
+                    Some(LoaderKind::Fabric),
+                    Some(LoaderKind::Quilt),
+                    Some(LoaderKind::Forge),
+                    Some(LoaderKind::NeoForge),
+                    Some(LoaderKind::OptiFine),
+                ]
+                .iter()
+                .any(|loader| app.spec_installed(&VersionSpec::new((*id).clone(), *loader)))
         })
         .cloned()
         .collect();
@@ -256,16 +263,16 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         );
     }
     painter.text(
-        egui::Pos2::new(rect.left() + 14.0, rect.center().y - 8.0),
+        egui::Pos2::new(rect.left() + 14.0, rect.center().y - 7.0),
         egui::Align2::LEFT_CENTER,
         id,
         theme::mono(14.0),
         theme::TEXT,
     );
     painter.text(
-        egui::Pos2::new(rect.left() + 14.0, rect.center().y + 10.0),
+        egui::Pos2::new(rect.left() + 14.0, rect.center().y + 11.0),
         egui::Align2::LEFT_CENTER,
-        "Minecraft Java Edition",
+        "релиз",
         theme::proportional(10.0),
         theme::MUTED,
     );
@@ -274,17 +281,15 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         (None, "V"),
         (Some(LoaderKind::Fabric), "F"),
         (Some(LoaderKind::Quilt), "Q"),
+        (Some(LoaderKind::Forge), "G"),
+        (Some(LoaderKind::NeoForge), "N"),
+        (Some(LoaderKind::OptiFine), "O"),
     ]
     .iter()
     .filter(|(loader, _)| app.spec_installed(&VersionSpec::new(id.to_string(), *loader)))
     .map(|(_, label)| *label)
     .collect();
-    let is_server = app
-        .pack
-        .as_ref()
-        .map(|pack| pack.minecraft == id)
-        .unwrap_or(false);
-    let mut x = rect.right() - if is_server { 102.0 } else { 34.0 };
+    let mut x = rect.right() - 34.0;
     for tag in installed.iter().rev() {
         painter.text(
             egui::Pos2::new(x, rect.center().y),
@@ -294,35 +299,6 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
             theme::ACCENT,
         );
         x -= 14.0;
-    }
-    if is_server {
-        let pill = egui::Rect::from_center_size(
-            egui::Pos2::new(rect.right() - 62.0, rect.center().y),
-            Vec2::new(62.0, 18.0),
-        );
-        painter.rect_filled(
-            pill,
-            egui::CornerRadius::same(9),
-            egui::Color32::from_rgba_unmultiplied(214, 164, 76, 30),
-        );
-        painter.rect_stroke(
-            pill,
-            egui::CornerRadius::same(9),
-            egui::Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
-            egui::StrokeKind::Inside,
-        );
-        let icon_rect = egui::Rect::from_center_size(
-            egui::pos2(pill.left() + 11.0, pill.center().y),
-            Vec2::splat(10.0),
-        );
-        theme::icon(painter, icon_rect, Icon::Server, theme::ACCENT);
-        painter.text(
-            egui::pos2(pill.left() + 19.0, pill.center().y),
-            egui::Align2::LEFT_CENTER,
-            "СЕРВЕР",
-            theme::proportional(8.5),
-            theme::ACCENT,
-        );
     }
     let chevron = egui::Rect::from_center_size(
         egui::Pos2::new(rect.right() - 16.0, rect.center().y),
@@ -353,6 +329,20 @@ fn details(app: &mut App, ui: &mut Ui) {
     };
     let spec = VersionSpec::new(minecraft.clone(), app.selected_loader);
     let ready = app.spec_installed(&spec);
+    let target_main = app
+        .main_profile()
+        .map(|instance| {
+            instance.config.minecraft == minecraft
+                && instance
+                    .config
+                    .loader
+                    .as_ref()
+                    .map(|loader| Some(loader.kind))
+                    .unwrap_or(None)
+                    == app.selected_loader
+        })
+        .unwrap_or(false);
+    let will_create_main = app.main_profile().is_none();
 
     theme::surface().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -374,6 +364,8 @@ fn details(app: &mut App, ui: &mut Ui) {
             }
             let fabric = app.loader_version(LoaderKind::Fabric).map(str::to_string);
             let quilt = app.loader_version(LoaderKind::Quilt).map(str::to_string);
+            let forge = app.loader_version(LoaderKind::Forge).map(str::to_string);
+            let neoforge = app.loader_version(LoaderKind::NeoForge).map(str::to_string);
             if theme::chip(
                 ui,
                 "Fabric",
@@ -394,6 +386,26 @@ fn details(app: &mut App, ui: &mut Ui) {
             {
                 app.selected_loader = Some(LoaderKind::Quilt);
             }
+            if theme::chip(
+                ui,
+                "Forge",
+                app.selected_loader == Some(LoaderKind::Forge),
+                forge.is_some(),
+            )
+            .clicked()
+            {
+                app.selected_loader = Some(LoaderKind::Forge);
+            }
+            if theme::chip(
+                ui,
+                "NeoForge",
+                app.selected_loader == Some(LoaderKind::NeoForge),
+                neoforge.is_some(),
+            )
+            .clicked()
+            {
+                app.selected_loader = Some(LoaderKind::NeoForge);
+            }
         });
         if app.loader_loading && app.loader_version(LoaderKind::Fabric).is_none() {
             ui.horizontal(|ui| {
@@ -401,11 +413,8 @@ fn details(app: &mut App, ui: &mut Ui) {
                 theme::label(ui, "Проверяем загрузчики…", 10.5, theme::FAINT);
             });
         }
-        if let Some(version) = app.loader_version(match app.selected_loader {
-            Some(LoaderKind::Quilt) => LoaderKind::Quilt,
-            _ => LoaderKind::Fabric,
-        }) {
-            if app.selected_loader.is_some() {
+        if let Some(kind) = app.selected_loader {
+            if let Some(version) = app.loader_version(kind) {
                 theme::label(
                     ui,
                     &format!("Версия загрузчика: {version}"),
@@ -415,11 +424,6 @@ fn details(app: &mut App, ui: &mut Ui) {
             }
         }
 
-        let is_server = app
-            .pack
-            .as_ref()
-            .map(|pack| pack.minecraft == minecraft)
-            .unwrap_or(false);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
@@ -438,12 +442,23 @@ fn details(app: &mut App, ui: &mut Ui) {
                 11.0,
                 theme::MUTED,
             );
-            if is_server {
-                ui.add_space(6.0);
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                theme::icon(ui.painter(), rect, Icon::Server, theme::ACCENT);
-                theme::label(ui, "Сервер Округа", 10.5, theme::ACCENT);
-            }
+            ui.add_space(6.0);
+            theme::label(
+                ui,
+                if target_main {
+                    "Основной профиль"
+                } else if will_create_main {
+                    "Установится в основной профиль"
+                } else {
+                    "Быстрый инстанс"
+                },
+                10.0,
+                if target_main {
+                    theme::GREEN
+                } else {
+                    theme::FAINT
+                },
+            );
         });
         ui.add_space(6.0);
 
@@ -477,7 +492,8 @@ fn details(app: &mut App, ui: &mut Ui) {
                 };
                 let detail = if progress.total > 0 {
                     format!(
-                        "{:.0} / {:.0} МБ",
+                        "{:>5.1}% · {:.1} / {:.1} МБ",
+                        fraction * 100.0,
                         progress.done as f64 / 1048576.0,
                         progress.total as f64 / 1048576.0
                     )
@@ -486,6 +502,27 @@ fn details(app: &mut App, ui: &mut Ui) {
                 };
                 ui.add_space(8.0);
                 theme::progress(ui, fraction, &app.stage, &detail);
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if theme::secondary_button(ui, "Открыть версии", true).clicked() {
+                App::open_path(&app.launcher.game_dir().join("versions"));
+            }
+            if theme::secondary_button(ui, "Открыть папку игры", true).clicked() {
+                App::open_path(&app.launcher.game_dir());
+            }
+        });
+        if let Some(main) = app.main_profile() {
+            if main.config.kind == InstanceKind::Main {
+                ui.add_space(4.0);
+                theme::label(
+                    ui,
+                    &format!("Основной профиль: {}", main.dir.display()),
+                    9.5,
+                    theme::FAINT,
+                );
             }
         }
     });
@@ -516,4 +553,20 @@ fn icon_button(ui: &mut Ui, id: &str, icon: Icon, tooltip: &str) -> bool {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response.on_hover_text(tooltip).clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_relative_launch_time() {
+        assert_eq!(format_ago(0), "только что");
+        assert_eq!(format_ago(59), "только что");
+        assert_eq!(format_ago(60), "1 мин назад");
+        assert_eq!(format_ago(3599), "59 мин назад");
+        assert_eq!(format_ago(3600), "1 ч назад");
+        assert_eq!(format_ago(86_399), "23 ч назад");
+        assert_eq!(format_ago(86_400), "1 дн назад");
+    }
 }

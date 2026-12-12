@@ -1,10 +1,14 @@
 //! Экраны приложения.
 
+mod builds;
 mod home;
+mod mods;
 mod profiles;
 mod settings;
 
+pub use builds::builds;
 pub use home::home;
+pub use mods::mods;
 pub use profiles::profiles;
 pub use settings::settings;
 
@@ -12,12 +16,14 @@ use crate::app::Message;
 use crate::theme;
 use eframe::egui::{self, Ui};
 
-pub fn toast(ui: &mut Ui, message: &Message) {
+/// Показывает тост. Возвращает `true`, если пользователь закрыл его.
+pub fn toast(ui: &mut Ui, message: &Message) -> bool {
     let color = if message.error {
         theme::RED
     } else {
         theme::GREEN
     };
+    let mut closed = false;
     egui::Area::new(egui::Id::new("toast"))
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-26.0, 70.0))
         .order(egui::Order::Foreground)
@@ -44,7 +50,11 @@ pub fn toast(ui: &mut Ui, message: &Message) {
                                 .font(theme::proportional(12.0))
                                 .color(theme::TEXT),
                         );
+                        if ui.small_button("×").clicked() {
+                            closed = true;
+                        }
                     });
                 });
         });
+    closed
 }

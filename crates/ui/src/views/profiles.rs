@@ -1,8 +1,8 @@
-use crate::app::{App, Dialog, ProfileForm};
+use crate::app::{App, Dialog, ProfileForm, Tab};
 use crate::theme::{self, Icon};
 use eframe::egui::{self, Align, Layout, Sense, Ui, Vec2};
+use okruga_core::build::BuildSource;
 use okruga_core::instance::{Instance, InstanceKind};
-use okruga_core::pipeline::{PackStatus, DEFAULT_SERVER};
 
 pub fn profiles(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
@@ -10,13 +10,13 @@ pub fn profiles(app: &mut App, ui: &mut Ui) {
             theme::title(ui, "Профили", 29.0);
             theme::label(
                 ui,
-                "Сборка «Округа» и личные профили с загрузчиками и модами",
+                "Основной профиль, личные профили и сборки (JSON или GitHub-моды)",
                 12.0,
                 theme::MUTED,
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let clicked = ui
+            if ui
                 .allocate_ui_with_layout(
                     Vec2::new(190.0, 48.0),
                     Layout::left_to_right(Align::Center),
@@ -25,40 +25,95 @@ pub fn profiles(app: &mut App, ui: &mut Ui) {
                             .clicked()
                     },
                 )
-                .inner;
-            if clicked {
+                .inner
+            {
                 let minecraft = app
                     .selected_mc
                     .clone()
                     .or_else(|| app.releases.first().cloned())
-                    .unwrap_or_else(|| "26.3".to_string());
+                    .unwrap_or_else(|| "1.21.1".to_string());
                 app.dialog = Dialog::Profile(ProfileForm::create(
                     minecraft,
-                    app.selected_loader,
-                    DEFAULT_SERVER.to_string(),
+                    app.selected_loader
+                        .or(Some(okruga_core::manifest::LoaderKind::Fabric)),
                 ));
             }
         });
     });
-    ui.add_space(18.0);
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if theme::chip(ui, "Быстрые версии", app.show_quick, true).clicked() {
+            app.show_quick = !app.show_quick;
+        }
+        ui.add(
+            egui::TextEdit::singleline(&mut app.profile_search)
+                .hint_text("Найти профиль…")
+                .desired_width(240.0),
+        );
+        theme::label(
+            ui,
+            "Быстрые версии запускаются с Главной и живут отдельными папками.",
+            10.5,
+            theme::FAINT,
+        );
+    });
+    ui.add_space(10.0);
 
-    if app.profiles.is_empty() {
+    let query = app.profile_search.trim().to_lowercase();
+    let profiles: Vec<_> = app
+        .visible_profiles()
+        .into_iter()
+        .filter(|profile| {
+            query.is_empty()
+                || profile.config.name.to_lowercase().contains(&query)
+                || profile.config.minecraft.to_lowercase().contains(&query)
+                || profile.config.slug.to_lowercase().contains(&query)
+                || profile
+                    .config
+                    .source
+                    .as_ref()
+                    .map(|source| source.label().to_lowercase().contains(&query))
+                    .unwrap_or(false)
+        })
+        .collect();
+    if profiles.is_empty() {
         theme::surface().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.add_space(10.0);
-            theme::title(ui, "Пока нет профилей", 20.0);
+            theme::title(
+                ui,
+                if query.is_empty() {
+                    "Пока нет профилей"
+                } else {
+                    "Ничего не найдено"
+                },
+                20.0,
+            );
             theme::label(
                 ui,
-                "Создайте личный профиль или установите сборку «Округа» на главной.",
+                if query.is_empty() {
+                    "Создайте личный профиль или установите сборку."
+                } else {
+                    "Измените запрос или создайте новый профиль."
+                },
                 12.0,
                 theme::MUTED,
             );
+            ui.add_space(8.0);
+            if theme::secondary_button(ui, "Создать профиль", true).clicked() {
+                app.dialog = Dialog::Profile(ProfileForm::create(
+                    app.releases
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "1.21.1".to_string()),
+                    Some(okruga_core::manifest::LoaderKind::Fabric),
+                ));
+            }
             ui.add_space(8.0);
         });
         return;
     }
 
-    let profiles = app.profiles.clone();
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -70,53 +125,32 @@ pub fn profiles(app: &mut App, ui: &mut Ui) {
 }
 
 fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
-    let managed = profile.config.kind == InstanceKind::Managed;
-    let loader = profile
+    let kind = profile.config.kind;
+    let mut loader = profile
         .config
         .loader
         .as_ref()
-        .map(|loader| {
-            format!(
-                "{} {}",
-                match loader.kind {
-                    okruga_core::manifest::LoaderKind::Fabric => "Fabric",
-                    okruga_core::manifest::LoaderKind::Quilt => "Quilt",
-                    okruga_core::manifest::LoaderKind::Forge => "Forge",
-                    okruga_core::manifest::LoaderKind::NeoForge => "NeoForge",
-                },
-                loader.version
-            )
-        })
+        .map(|loader| format!("{} {}", loader.kind.label(), loader.version))
         .unwrap_or_else(|| "Vanilla".to_string());
-    let auto = profile.config.auto_connect || managed;
-    let server = profile
-        .config
-        .server
-        .clone()
-        .or_else(|| {
-            managed
-                .then(|| {
-                    app.pack
-                        .as_ref()
-                        .map(|pack| pack.server_address(DEFAULT_SERVER).to_string())
-                })
-                .flatten()
-        })
-        .unwrap_or_default();
-    let mods = if managed {
-        app.pack
-            .as_ref()
-            .map(|pack| pack.mods.len())
-            .unwrap_or(profile.config.mods.len())
-    } else {
-        profile.config.mods.len()
+    if let Some(optifine) = &profile.config.optifine {
+        loader.push_str(&format!(" + OptiFine {optifine}"));
+    }
+    let kind_label = match kind {
+        InstanceKind::Main => "ОСНОВНОЙ",
+        InstanceKind::Build => "СБОРКА",
+        InstanceKind::Personal => "ПРОФИЛЬ",
+        InstanceKind::Quick => "БЫСТРАЯ",
+        InstanceKind::Managed => "СТАРАЯ",
     };
-    let ready = profile.config.ready || (managed && matches!(app.status, PackStatus::Current));
+    let kind_color = match kind {
+        InstanceKind::Main => theme::GREEN,
+        InstanceKind::Build => theme::ACCENT,
+        _ => theme::MUTED,
+    };
+    let ready = app.base_installed(profile);
 
     theme::surface().show(ui, |ui| {
-        let width = ui.available_width();
-        ui.set_width(width);
-        ui.set_max_width(width);
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -125,62 +159,58 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                             .font(theme::display(18.0))
                             .color(theme::TEXT),
                     );
-                    if managed {
-                        theme::label(ui, "СЕРВЕР", 9.0, theme::ACCENT);
-                    }
+                    theme::label(ui, kind_label, 9.0, kind_color);
                 });
                 theme::label(
                     ui,
                     &format!(
                         "Minecraft {}  ·  {}  ·  {} мод(ов)",
-                        profile.config.minecraft, loader, mods
+                        profile.config.minecraft,
+                        loader,
+                        profile.config.mods.len()
                     ),
                     11.5,
                     theme::MUTED,
                 );
-                if auto {
-                    theme::status_dot(
-                        ui,
-                        theme::GREEN,
-                        &format!(
-                            "Автоподключение: {}",
-                            if server.is_empty() {
-                                "адрес не задан"
-                            } else {
-                                &server
-                            }
-                        ),
-                    );
-                } else {
-                    theme::status_dot(ui, theme::FAINT, "Автоподключение выключено");
-                }
-                if !ready {
+                if let Some(source) = &profile.config.source {
                     theme::label(
                         ui,
-                        "Будет установлен при первом запуске",
+                        &format!("Источник: {}", source.label()),
                         10.0,
                         theme::FAINT,
                     );
+                    if profile.config.kind == InstanceKind::Build
+                        && matches!(
+                            source,
+                            BuildSource::Github { .. }
+                                | BuildSource::Url { .. }
+                                | BuildSource::Local { .. }
+                        )
+                    {
+                        theme::label(
+                            ui,
+                            "Изменения проверяются при каждом запуске",
+                            9.5,
+                            theme::FAINT,
+                        );
+                    }
+                }
+                theme::status_dot(
+                    ui,
+                    if ready { theme::GREEN } else { theme::FAINT },
+                    if ready && !profile.config.ready {
+                        "База установлена, моды докачаются при запуске"
+                    } else if ready {
+                        "Готова к запуску"
+                    } else {
+                        "Будет установлена при первом запуске"
+                    },
+                );
+                if profile.config.last_played_at.is_some() {
+                    theme::label(ui, "Уже запускался", 9.5, theme::FAINT);
                 }
             });
-
-            let actions_width = if managed { 174.0 } else { 258.0 };
-            let spacer = (ui.available_width() - actions_width - 18.0).max(0.0);
-            ui.add_space(spacer);
-            ui.horizontal(|ui| {
-                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку")
-                {
-                    App::open_path(&profile.dir);
-                }
-                if !managed {
-                    if icon_button(ui, &profile.config.slug, Icon::Sliders, "Настроить") {
-                        app.dialog = Dialog::Profile(ProfileForm::edit(profile));
-                    }
-                    if icon_button(ui, &profile.config.slug, Icon::Trash, "Удалить профиль")
-                    {
-                        app.dialog = Dialog::DeleteProfile(profile.clone());
-                    }
-                }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = if ready {
                     "Играть"
                 } else {
@@ -196,6 +226,39 @@ fn profile_card(app: &mut App, ui: &mut Ui, profile: &Instance) {
                 .clicked()
                 {
                     app.play_profile(ui.ctx(), profile.clone());
+                }
+                if kind != InstanceKind::Main
+                    && !app.busy
+                    && !app.playing
+                    && icon_button(ui, &profile.config.slug, Icon::Trash, "Удалить профиль")
+                {
+                    app.dialog = Dialog::DeleteProfile(profile.clone());
+                }
+                if (kind == InstanceKind::Personal || kind == InstanceKind::Quick)
+                    && icon_button(ui, &profile.config.slug, Icon::Sliders, "Настроить")
+                {
+                    app.dialog = Dialog::Profile(ProfileForm::edit(profile));
+                }
+                if profile.config.loader.is_some()
+                    && icon_button(ui, &profile.config.slug, Icon::Mods, "Моды профиля")
+                {
+                    app.mods_slug = Some(profile.config.slug.clone());
+                    app.set_tab(ui.ctx(), Tab::Mods);
+                }
+                if kind == InstanceKind::Build
+                    && profile
+                        .config
+                        .source
+                        .as_ref()
+                        .map(|source| !matches!(source, BuildSource::Pasted))
+                        .unwrap_or(false)
+                    && icon_button(ui, &profile.config.slug, Icon::Refresh, "Обновить сборку")
+                {
+                    app.update_build(ui.ctx(), profile.clone());
+                }
+                if icon_button(ui, &profile.config.slug, Icon::Folder, "Открыть папку")
+                {
+                    App::open_path(&profile.dir);
                 }
             });
         });

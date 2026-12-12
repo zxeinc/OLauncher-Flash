@@ -15,6 +15,51 @@ use std::time::{Duration, SystemTime};
 const VERSION_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssetIndexState {
+    /// Нет version JSON — база точно не установлена.
+    MissingJson,
+    /// Версия не использует asset index (очень старые клиенты).
+    NotRequired,
+    /// Нужен `assets/indexes/<id>.json`.
+    Required(String),
+}
+
+/// Состояние asset index по version JSON в `<game>/versions/<mc>/<mc>.json`.
+pub fn asset_index_state(game_dir: &Path, minecraft: &str) -> AssetIndexState {
+    let path = game_dir
+        .join("versions")
+        .join(minecraft)
+        .join(format!("{minecraft}.json"));
+    let Ok(bytes) = std::fs::read(&path) else {
+        return AssetIndexState::MissingJson;
+    };
+    let Ok(version) = serde_json::from_slice::<Version>(&bytes) else {
+        return AssetIndexState::MissingJson;
+    };
+    match version.asset_index {
+        Some(index) => AssetIndexState::Required(index.id),
+        None => AssetIndexState::NotRequired,
+    }
+}
+
+/// Готова ли база: version JSON на месте и нужный asset index скачан.
+pub fn asset_index_ready(game_dir: &Path, minecraft: &str) -> bool {
+    match asset_index_state(game_dir, minecraft) {
+        AssetIndexState::MissingJson => false,
+        AssetIndexState::NotRequired => true,
+        AssetIndexState::Required(id) => {
+            let path = game_dir
+                .join("assets")
+                .join("indexes")
+                .join(format!("{id}.json"));
+            std::fs::metadata(path)
+                .map(|metadata| metadata.is_file() && metadata.len() > 0)
+                .unwrap_or(false)
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Metadata {
     http: Http,
@@ -52,6 +97,11 @@ impl Metadata {
                 .read_manifest()
                 .with_context(|| format!("не удалось получить список версий Minecraft: {error}")),
         }
+    }
+
+    /// Удаляет кэш манифеста, чтобы следующая загрузка пришла из сети.
+    pub fn invalidate_manifest(&self) {
+        let _ = std::fs::remove_file(&self.manifest_file);
     }
 
     /// Разрешает версию по id, рекурсивно подтягивая `inheritsFrom`.
@@ -229,4 +279,44 @@ fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "okruga-meta-{name}-{}-{}",
+            std::process::id(),
+            crate::hashes::now_secs()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn asset_index_requires_json_and_index_file() {
+        let dir = temp_dir("assets");
+        assert!(!asset_index_ready(&dir, "1.21.1"));
+
+        let versions = dir.join("versions/1.21.1");
+        std::fs::create_dir_all(&versions).unwrap();
+        std::fs::write(
+            versions.join("1.21.1.json"),
+            br#"{"id":"1.21.1","assetIndex":{"id":"17","url":"https://example.com/17.json"}}"#,
+        )
+        .unwrap();
+        assert!(!asset_index_ready(&dir, "1.21.1"));
+
+        let indexes = dir.join("assets/indexes");
+        std::fs::create_dir_all(&indexes).unwrap();
+        std::fs::write(indexes.join("17.json"), b"{}").unwrap();
+        assert!(asset_index_ready(&dir, "1.21.1"));
+
+        std::fs::write(versions.join("1.21.1.json"), br#"{"id":"1.21.1"}"#).unwrap();
+        assert!(asset_index_ready(&dir, "1.21.1"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

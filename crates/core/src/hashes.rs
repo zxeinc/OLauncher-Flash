@@ -43,6 +43,31 @@ pub fn sha512_hex(data: &[u8]) -> String {
     hex::encode(sha2::Sha512::digest(data))
 }
 
+/// Git blob SHA-1 для содержимого (как в GitHub tree API).
+pub fn git_blob_sha1_hex(data: &[u8]) -> String {
+    let mut hasher = sha1::Sha1::new();
+    hasher.update(format!("blob {}\0", data.len()).as_bytes());
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+/// Git blob SHA-1 файла: `sha1("blob <size>\0" + bytes)`.
+pub fn git_blob_sha1(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let mut hasher = sha1::Sha1::new();
+    hasher.update(format!("blob {length}\0").as_bytes());
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
 /// Потоковый хэш файла. Используется для проверки уже лежащих файлов там, где
 /// это действительно нужно (моды, кэш метаданных), а не для всех ассетов.
 pub fn hash_file(path: &Path, kind: HashKind) -> std::io::Result<String> {
@@ -164,5 +189,22 @@ mod tests {
     fn safe_names_strip_paths() {
         assert_eq!(safe_name("../../evil"), "_.._evil");
         assert_eq!(safe_name(""), "instance");
+    }
+
+    #[test]
+    fn git_blob_sha1_matches_git_vectors() {
+        assert_eq!(
+            git_blob_sha1_hex(b""),
+            "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+        );
+        assert_eq!(
+            git_blob_sha1_hex(b"hello\n"),
+            "ce013625030ba8dba906f756967f9e9ca394464a"
+        );
+        let path =
+            std::env::temp_dir().join(format!("okruga-git-blob-test-{}.bin", std::process::id()));
+        std::fs::write(&path, b"hello\n").unwrap();
+        assert_eq!(git_blob_sha1(&path).unwrap(), git_blob_sha1_hex(b"hello\n"));
+        let _ = std::fs::remove_file(&path);
     }
 }

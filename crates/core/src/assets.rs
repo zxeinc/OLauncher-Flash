@@ -24,7 +24,7 @@ struct AssetObject {
 }
 
 /// Скачивает индекс ассетов и все объекты. Уже лежащие файлы проверяются по
-/// размеру, скачанные — по SHA-1.
+/// размеру и SHA-1; несовпавшие перекачиваются.
 pub async fn ensure(
     http: &Http,
     version: &Version,
@@ -60,10 +60,11 @@ pub async fn ensure(
         .objects
         .into_values()
         .filter_map(|object| {
-            if object.hash.len() < 2 {
+            if object.hash.len() != 40 || !object.hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
                 return None;
             }
-            let prefix = &object.hash[..2];
+            let prefix = object.hash.get(..2)?;
             let path = objects_dir.join(prefix).join(&object.hash);
             let spec = FileSpec::new(format!("{RESOURCES_BASE}/{prefix}/{}", object.hash))
                 .size(Some(object.size))

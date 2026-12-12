@@ -1,20 +1,46 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod images;
+mod logtail;
 mod theme;
 mod views;
 
 use app::{App, SettingsTab, Tab};
 use eframe::egui;
+use fs2::FileExt;
 use okruga_core::{Paths, Settings};
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Блокировка единственного экземпляра через файл в temp: не зависит от
+/// занятости TCP-порта другими программами и снимается ОС при выходе.
+fn acquire_instance_lock() -> std::io::Result<Option<File>> {
+    let path = std::env::temp_dir().join("okruga-launcher.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)?;
+    match file.try_lock_exclusive() {
+        Ok(()) => Ok(Some(file)),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::WouldBlock
+                || matches!(error.raw_os_error(), Some(32 | 33)) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn main() -> eframe::Result<()> {
-    // Один экземпляр лаунчера: порт как локальный мьютекс.
-    let _single_instance = match std::net::TcpListener::bind(("127.0.0.1", 38271)) {
-        Ok(listener) => listener,
-        Err(_) => {
+    // Один экземпляр лаунчера: файловая блокировка, а не фиксированный порт.
+    let _single_instance = match acquire_instance_lock() {
+        Ok(Some(file)) => file,
+        Ok(None) => {
             let _ = rfd::MessageDialog::new()
                 .set_title("Округа")
                 .set_description("Лаунчер уже запущен. Закройте его или используйте открытое окно.")
@@ -22,14 +48,17 @@ fn main() -> eframe::Result<()> {
                 .show();
             return Ok(());
         }
+        Err(error) => {
+            let _ = rfd::MessageDialog::new()
+                .set_title("Округа")
+                .set_description(format!("Не удалось проверить запущенные копии: {error}"))
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return Ok(());
+        }
     };
     let args = Args::parse();
-    let settings = args
-        .dir
-        .clone()
-        .and_then(|root| Paths::discover(Some(root)).ok())
-        .map(|paths| Settings::load(&paths.settings_file()))
-        .unwrap_or_default();
+    let settings = load_initial_settings(args.dir.clone());
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([
@@ -51,13 +80,12 @@ fn main() -> eframe::Result<()> {
         "Округа",
         options,
         Box::new(move |cc| {
-            let app = App::with_options(
+            let mut app = App::with_options(
                 cc,
                 args.dir.clone(),
                 args.tab,
                 args.settings_tab,
                 args.play,
-                args.play_pack,
                 args.accounts,
                 args.new_profile,
                 args.mod_search.clone(),
@@ -67,9 +95,27 @@ fn main() -> eframe::Result<()> {
                 Box::new(std::io::Error::other(format!("{error:#}")))
                     as Box<dyn std::error::Error + Send + Sync>
             })?;
+            if let Some(slug) = args.mod_details.clone() {
+                app.open_mod_details_slug(
+                    &cc.egui_ctx,
+                    okruga_core::modrinth::SearchHit {
+                        slug,
+                        ..Default::default()
+                    },
+                );
+            }
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Начальные настройки для размера окна до запуска eframe. Должны учитывать
+/// и `-d`, и портативный/обычный корень (иначе размер окна не запоминался).
+fn load_initial_settings(dir: Option<PathBuf>) -> Settings {
+    Paths::discover(dir)
+        .ok()
+        .map(|paths| Settings::load(&paths.settings_file()))
+        .unwrap_or_default()
 }
 
 struct Args {
@@ -77,13 +123,13 @@ struct Args {
     tab: Tab,
     settings_tab: SettingsTab,
     play: bool,
-    play_pack: bool,
     accounts: bool,
     new_profile: bool,
     mod_search: Option<String>,
-
+    mod_details: Option<String>,
     crash_demo: bool,
 }
+
 impl Args {
     fn parse() -> Self {
         let mut args = Self {
@@ -91,22 +137,22 @@ impl Args {
             tab: Tab::Home,
             settings_tab: SettingsTab::General,
             play: false,
-            play_pack: false,
             accounts: false,
             new_profile: false,
             mod_search: None,
-
+            mod_details: None,
             crash_demo: false,
         };
         let mut iterator = std::env::args().skip(1);
+        let mut settings_tab_set = false;
         while let Some(argument) = iterator.next() {
             match argument.as_str() {
                 "-d" | "--dir" => args.dir = iterator.next().map(PathBuf::from),
                 "--play" => args.play = true,
-                "--play-pack" => args.play_pack = true,
                 "--accounts" => args.accounts = true,
                 "--new-profile" => args.new_profile = true,
                 "--mod-search" => args.mod_search = Some(iterator.next().unwrap_or_default()),
+                "--mod-details" => args.mod_details = Some(iterator.next().unwrap_or_default()),
                 "--crash-demo" => args.crash_demo = true,
                 "--settings-tab" => {
                     args.settings_tab = match iterator.next().as_deref() {
@@ -114,11 +160,14 @@ impl Args {
                         Some("accounts") => SettingsTab::Accounts,
                         Some("logs") => SettingsTab::Logs,
                         _ => SettingsTab::General,
-                    }
+                    };
+                    settings_tab_set = true;
                 }
                 "--tab" => {
                     args.tab = match iterator.next().as_deref() {
                         Some("profiles") => Tab::Profiles,
+                        Some("mods") => Tab::Mods,
+                        Some("builds") | Some("json") => Tab::Builds,
                         Some("settings") | Some("logs") => Tab::Settings,
                         _ => Tab::Home,
                     }
@@ -129,12 +178,17 @@ impl Args {
                     } else if let Some(value) = other.strip_prefix("--tab=") {
                         args.tab = match value {
                             "profiles" => Tab::Profiles,
+                            "mods" => Tab::Mods,
+                            "builds" | "json" => Tab::Builds,
                             "settings" | "logs" => Tab::Settings,
                             _ => Tab::Home,
                         };
                     }
                 }
             }
+        }
+        if settings_tab_set {
+            args.tab = Tab::Settings;
         }
         args
     }
@@ -150,4 +204,45 @@ fn load_icon() -> Option<egui::IconData> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_instance_lock_is_rejected() {
+        let first = acquire_instance_lock()
+            .expect("lock file")
+            .expect("первый экземпляр должен получить блокировку");
+        assert!(acquire_instance_lock().expect("вторая попытка").is_none());
+        drop(first);
+        let again = acquire_instance_lock()
+            .expect("после release")
+            .expect("блокировка должна освобождаться");
+        drop(again);
+    }
+
+    #[test]
+    fn initial_settings_load_saved_window_size() {
+        let dir = std::env::temp_dir().join(format!(
+            "okruga-main-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = Settings {
+            window_width: 1440,
+            window_height: 900,
+            ..Settings::default()
+        };
+        settings.save(&dir.join("settings.json")).unwrap();
+        let loaded = load_initial_settings(Some(dir.clone()));
+        assert_eq!(loaded.window_width, 1440);
+        assert_eq!(loaded.window_height, 900);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
