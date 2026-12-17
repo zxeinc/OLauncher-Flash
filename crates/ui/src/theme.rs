@@ -47,7 +47,7 @@ fn draw_focus_ring(ui: &Ui, rect: Rect, radius: u8, inset: f32) {
     ui.painter().rect_stroke(
         rect.shrink(inset),
         CornerRadius::same(radius),
-        Stroke::new(1.5, colors().text),
+        Stroke::new(1.5_f32, colors().text),
         StrokeKind::Inside,
     );
 }
@@ -126,27 +126,27 @@ pub fn apply(ctx: &egui::Context, theme: &str) {
     style.visuals.override_text_color = Some(colors().text);
     style.visuals.panel_fill = colors().bg;
     style.visuals.window_fill = colors().surface_2;
-    style.visuals.window_stroke = Stroke::new(1.0, colors().border);
+    style.visuals.window_stroke = Stroke::new(1.0_f32, colors().border);
     style.visuals.extreme_bg_color = palette.surface;
     style.visuals.faint_bg_color = colors().surface_2;
     style.visuals.selection.bg_fill = palette.accent_dim;
-    style.visuals.selection.stroke = Stroke::new(1.0, colors().accent);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, colors().accent);
     style.visuals.widgets.noninteractive.bg_fill = colors().surface;
     style.visuals.widgets.noninteractive.weak_bg_fill = colors().surface;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, colors().border);
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, colors().text);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors().border);
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors().text);
     style.visuals.widgets.inactive.weak_bg_fill = colors().surface_2;
     style.visuals.widgets.inactive.bg_fill = colors().surface_2;
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, colors().text);
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, colors().border);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, colors().text);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, colors().border);
     style.visuals.widgets.hovered.weak_bg_fill = colors().surface_3;
     style.visuals.widgets.hovered.bg_fill = colors().surface_3;
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, colors().text);
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, colors().muted);
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors().text);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, colors().muted);
     style.visuals.widgets.active.weak_bg_fill = colors().accent_dim;
     style.visuals.widgets.active.bg_fill = colors().accent_dim;
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0, colors().text);
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, colors().accent_dim);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors().text);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, colors().accent_dim);
     for widget in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
@@ -211,7 +211,7 @@ pub fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
 pub fn surface() -> egui::Frame {
     egui::Frame::new()
         .fill(colors().surface)
-        .stroke(Stroke::new(1.0, colors().border))
+        .stroke(Stroke::new(1.0_f32, colors().border))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::same(18))
 }
@@ -513,7 +513,7 @@ pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> ActionRespons
         rect,
         CornerRadius::same(9),
         Stroke::new(
-            1.0,
+            1.0_f32,
             if hover > 0.5 {
                 colors().muted
             } else {
@@ -577,7 +577,7 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> ActionRes
         rect,
         CornerRadius::same(8),
         Stroke::new(
-            1.0,
+            1.0_f32,
             if selected {
                 colors().accent
             } else {

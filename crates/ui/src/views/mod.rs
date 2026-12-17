@@ -31,7 +31,7 @@ pub fn toast(ui: &mut Ui, message: &Message) -> bool {
         .show(ui.ctx(), |ui| {
             egui::Frame::new()
                 .fill(theme::colors().surface_2)
-                .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                 .corner_radius(egui::CornerRadius::same(10))
                 .inner_margin(egui::Margin::symmetric(14, 10))
                 .shadow(egui::epaint::Shadow {

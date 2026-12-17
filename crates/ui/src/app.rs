@@ -2915,7 +2915,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(theme::colors().surface)
-                    .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                    .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                     .inner_margin(egui::Margin::symmetric(18, 8)),
             )
             .show(ctx, |ui| {
@@ -2978,7 +2978,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(theme::colors().surface)
-                    .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                    .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                     .inner_margin(egui::Margin::symmetric(20, 10)),
             )
             .show(ctx, |ui| {
@@ -3118,7 +3118,7 @@ impl App {
                     painter.rect_stroke(
                         rect,
                         egui::CornerRadius::same(10),
-                        egui::Stroke::new(1.0, theme::colors().accent),
+                        egui::Stroke::new(1.0_f32, theme::colors().accent),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -3699,7 +3699,7 @@ impl App {
                         let mut add = None;
                         egui::Frame::new()
                             .fill(theme::colors().surface)
-                            .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                            .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                             .corner_radius(egui::CornerRadius::same(8))
                             .inner_margin(egui::Margin::same(6))
                             .show(ui, |ui| {
@@ -4287,7 +4287,7 @@ impl App {
         ui.painter().rect_stroke(
             rect,
             egui::CornerRadius::same(9),
-            egui::Stroke::new(1.0, theme::colors().border),
+            egui::Stroke::new(1.0_f32, theme::colors().border),
             egui::StrokeKind::Inside,
         );
         theme::icon(
@@ -4324,7 +4324,7 @@ impl App {
                 if !tail.is_empty() {
                     egui::Frame::new()
                         .fill(theme::colors().surface)
-                        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                         .corner_radius(egui::CornerRadius::same(8))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
@@ -4481,7 +4481,7 @@ fn dialog_window_footer(
         .frame(
             egui::Frame::new()
                 .fill(theme::colors().surface_2)
-                .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                 .corner_radius(egui::CornerRadius::same(14))
                 .inner_margin(egui::Margin::same(20)),
         )

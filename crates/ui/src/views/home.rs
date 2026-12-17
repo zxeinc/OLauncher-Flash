@@ -159,7 +159,7 @@ fn format_ago(seconds: u64) -> String {
 fn version_list(app: &mut App, ui: &mut Ui) {
     egui::Frame::new()
         .fill(theme::colors().surface)
-        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(9))
         .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
@@ -215,7 +215,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
 
     egui::Frame::new()
         .fill(theme::colors().surface)
-        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {

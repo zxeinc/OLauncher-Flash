@@ -288,7 +288,7 @@ pub fn tab(ui: &mut Ui, art: Art, label: &str, selected: bool) -> bool {
         ui.painter().hline(
             r.x_range(),
             r.bottom() + 4.,
-            egui::Stroke::new(2.5, colors().accent),
+            egui::Stroke::new(2.5_f32, colors().accent),
         );
     }
     keyboard_activated(ui, &response)

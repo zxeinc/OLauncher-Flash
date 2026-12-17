@@ -86,7 +86,7 @@ fn appearance(app: &mut App, ui: &mut Ui) {
                         ui.painter().hline(
                             response.rect.shrink(10.0).x_range(),
                             response.rect.bottom() - 6.0,
-                            egui::Stroke::new(3.0, palette.accent),
+                            egui::Stroke::new(3.0_f32, palette.accent),
                         );
                         if response.clicked() {
                             selected = palette.id;
@@ -468,7 +468,7 @@ pub(super) fn show_logs(app: &mut App, ui: &mut Ui, path: &Path) {
     let height = (ui.available_height() - 12.0).max(160.0);
     egui::Frame::new()
         .fill(theme::colors().surface)
-        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(10))
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {

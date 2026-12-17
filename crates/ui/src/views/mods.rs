@@ -158,7 +158,7 @@ fn store(app: &mut App, ui: &mut Ui) {
 
     let frame = egui::Frame::new()
         .fill(theme::colors().surface)
-        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(14, 12));
     let outer_width = app.content_width(ui.ctx());
@@ -408,7 +408,7 @@ fn store_card(
         rect,
         egui::CornerRadius::same(12),
         egui::Stroke::new(
-            1.0,
+            1.0_f32,
             if response.hovered() {
                 theme::colors().accent_dim
             } else {
@@ -445,7 +445,7 @@ fn store_card(
         ui.painter().rect_stroke(
             cover_rect,
             egui::CornerRadius::same(8),
-            egui::Stroke::new(1.0, theme::colors().border),
+            egui::Stroke::new(1.0_f32, theme::colors().border),
             egui::StrokeKind::Inside,
         );
         let texture = hit.icon_url.as_ref().and_then(|url| {
@@ -659,7 +659,7 @@ pub(super) fn installed(
                 for (index, entry) in target.config.mods.iter().enumerate() {
                     egui::Frame::new()
                         .fill(theme::colors().surface_2)
-                        .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
                         .corner_radius(egui::CornerRadius::same(9))
                         .inner_margin(egui::Margin::same(9))
                         .show(ui, |ui| {
