@@ -75,7 +75,11 @@ fn appearance(app: &mut App, ui: &mut Ui) {
                         )
                         .fill(palette.bg)
                         .stroke(egui::Stroke::new(
-                            if active == palette.id { 2.5_f32 } else { 1.0_f32 },
+                            if active == palette.id {
+                                2.5_f32
+                            } else {
+                                1.0_f32
+                            },
                             if active == palette.id {
                                 palette.accent
                             } else {
