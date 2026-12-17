@@ -82,6 +82,8 @@ impl Progress {
     }
 
     /// Откатывает часть прогресса (например, при повторной попытке загрузки).
+    // fetch_update is renamed to try_update in newer Rust; allow keeps both toolchains building.
+    #[allow(deprecated)]
     pub fn sub(&self, bytes: u64) {
         let _ = self
             .inner
