@@ -23,13 +23,14 @@ pub struct Settings {
     pub last_account: Option<String>,
     pub close_on_launch: bool,
     pub animations: bool,
+    pub theme: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             game_dir: None,
-            update_repo: None,
+            update_repo: Some("zxeinc/OLauncher-Flash".to_string()),
             java_path: None,
             memory_mb: 4096,
             window_width: 1120,
@@ -41,6 +42,7 @@ impl Default for Settings {
             last_account: None,
             close_on_launch: false,
             animations: true,
+            theme: "winter".to_string(),
         }
     }
 }

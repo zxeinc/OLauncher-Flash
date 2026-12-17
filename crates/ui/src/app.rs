@@ -34,21 +34,11 @@ pub enum Tab {
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Home => "Главная",
-            Self::Profiles => "Профили",
-            Self::Mods => "Моды",
-            Self::Builds => "Сборки",
+            Self::Home => "Версии",
+            Self::Profiles => "Библиотека",
+            Self::Mods => "Каталог модов",
+            Self::Builds => "Импорт сборки",
             Self::Settings => "Настройки",
-        }
-    }
-
-    pub fn icon(self) -> Icon {
-        match self {
-            Self::Home => Icon::Home,
-            Self::Profiles => Icon::Layers,
-            Self::Mods => Icon::Mods,
-            Self::Builds => Icon::Builds,
-            Self::Settings => Icon::Sliders,
         }
     }
 }
@@ -71,6 +61,7 @@ impl ModsView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
+    Appearance,
     Paths,
     Accounts,
     Logs,
@@ -80,6 +71,7 @@ impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::General => "Общие",
+            Self::Appearance => "Внешний вид",
             Self::Paths => "Папка и Java",
             Self::Accounts => "Аккаунты",
             Self::Logs => "Логи",
@@ -128,7 +120,6 @@ pub struct SettingsDraft {
     pub game_width: u32,
     pub game_height: u32,
     pub close_on_launch: bool,
-    pub animations: bool,
     pub microsoft_client_id: String,
     pub ely_client_id: String,
 }
@@ -151,7 +142,6 @@ impl SettingsDraft {
             game_width: settings.game_width,
             game_height: settings.game_height,
             close_on_launch: settings.close_on_launch,
-            animations: settings.animations,
             microsoft_client_id: settings.microsoft_client_id.clone(),
             ely_client_id: settings.ely_client_id.clone(),
         }
@@ -165,7 +155,6 @@ impl SettingsDraft {
         settings.game_width = self.game_width.clamp(854, 7680);
         settings.game_height = self.game_height.clamp(480, 4320);
         settings.close_on_launch = self.close_on_launch;
-        settings.animations = self.animations;
         settings.microsoft_client_id = self.microsoft_client_id.trim().to_string();
         settings.ely_client_id = self.ely_client_id.trim().to_string();
     }
@@ -221,6 +210,7 @@ pub struct ProfileForm {
     pub loader_version: Option<String>,
     /// OptiFine edition/release для Forge-профиля (мод в `mods/`).
     pub optifine: Option<String>,
+    pub version_filter: String,
     pub search_query: String,
     pub search_results: Vec<SearchHit>,
     pub search_loading: bool,
@@ -240,6 +230,7 @@ impl ProfileForm {
             loader,
             loader_version: None,
             optifine: None,
+            version_filter: String::new(),
             search_query: String::new(),
             search_results: Vec::new(),
             search_loading: false,
@@ -262,6 +253,7 @@ impl ProfileForm {
                 .as_ref()
                 .map(|loader| loader.version.clone()),
             optifine: instance.config.optifine.clone(),
+            version_filter: String::new(),
             search_query: String::new(),
             search_results: Vec::new(),
             search_loading: false,
@@ -286,9 +278,9 @@ fn apply_optifine(
                 .to_string(),
         );
     }
-    if editing && form.minecraft != installer.minecraft {
+    if form.minecraft != installer.minecraft {
         return Err(format!(
-            "OptiFine {} для Minecraft {}, а профиль на {}; версия Minecraft в существующем профиле не меняется.",
+            "OptiFine {} для Minecraft {}, а профиль на {}; выберите другой файл.",
             installer.edition_release, installer.minecraft, form.minecraft
         ));
     }
@@ -309,12 +301,14 @@ fn apply_optifine(
                 .to_string(),
         );
     }
-    form.minecraft = installer.minecraft.clone();
+
     form.search_query.clear();
     form.search_results.clear();
     form.search_error = None;
     form.search_loading = false;
-    form.selected.clear();
+    if form.loader != Some(LoaderKind::Forge) {
+        form.selected.clear();
+    }
     if form.name.trim().is_empty() {
         form.name = if form.optifine.is_some() {
             format!("Forge + OptiFine {}", installer.minecraft)
@@ -327,8 +321,7 @@ fn apply_optifine(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildMode {
-    Github,
-    Url,
+    Link,
     Json,
     File,
 }
@@ -336,8 +329,7 @@ pub enum BuildMode {
 impl BuildMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Github => "GitHub",
-            Self::Url => "URL",
+            Self::Link => "Ссылка",
             Self::Json => "JSON",
             Self::File => "Файл",
         }
@@ -393,13 +385,8 @@ pub enum Dialog {
 #[allow(clippy::large_enum_variant)]
 pub enum Event {
     Releases(Result<Vec<String>, String>),
-    Loaders {
-        minecraft: String,
-        fabric: Option<String>,
-        quilt: Option<String>,
-        forge: Option<String>,
-        neoforge: Option<String>,
-    },
+    LoaderChecked(String, LoaderKind, Result<Option<String>, String>),
+    OptiIndex(Option<Vec<OptiBuild>>),
     Progress(ProgressSnapshot),
     Installed(Box<Installed>),
     Launched {
@@ -434,12 +421,54 @@ pub struct ModDetailsData {
     pub versions: Vec<Version>,
 }
 
-#[derive(Clone, Default)]
-pub struct LoaderCache {
-    pub fabric: Option<String>,
-    pub quilt: Option<String>,
-    pub forge: Option<String>,
-    pub neoforge: Option<String>,
+const LOADERS: [LoaderKind; 4] = [
+    LoaderKind::Fabric,
+    LoaderKind::Quilt,
+    LoaderKind::Forge,
+    LoaderKind::NeoForge,
+];
+type LoaderCache = HashMap<LoaderKind, Result<Option<String>, String>>;
+
+#[derive(Debug)]
+pub struct OptiBuild {
+    mc: String,
+    edition: String,
+    forge: Option<String>,
+}
+fn opti_index(html: &str) -> Option<Vec<OptiBuild>> {
+    let rows: Vec<_> = html
+        .split("</tr>")
+        .filter_map(|row| {
+            let file = row.split_once("OptiFine_")?.1.split_once(".jar")?.0;
+            let (mc, edition) = file.split_once('_')?;
+            if !mc.chars().all(|c| c.is_ascii_digit() || c == '.') || !edition.starts_with("HD_") {
+                return None;
+            }
+            let forge = row
+                .split("colForge")
+                .nth(1)
+                .and_then(|cell| cell.split_once('>'))
+                .and_then(|(_, v)| v.split('<').next())
+                .and_then(|v| v.trim().strip_prefix("Forge "))
+                .filter(|v| v.contains('.') && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                .map(str::to_string);
+            Some(OptiBuild {
+                mc: mc.into(),
+                edition: edition.into(),
+                forge,
+            })
+        })
+        .collect();
+    (!rows.is_empty()).then_some(rows)
+}
+#[test]
+fn opti_versions_are_exact() {
+    let rows=opti_index("f=OptiFine_1.21.1_HD_U_J1.jar<td class='colForge'>Forge 52.0.1</td></tr>f=preview_OptiFine_26.2_HD_U_K2_pre5.jar<td class='colForge'>Forge N/A</td></tr>").unwrap();
+    assert_eq!(rows[0].forge.as_deref(), Some("52.0.1"));
+    assert_ne!(rows[0].mc, "1.21");
+    assert_eq!(rows[1].edition, "HD_U_K2_pre5");
+    assert!(rows[1].forge.is_none());
+    assert!(opti_index("error").is_none());
 }
 
 pub struct App {
@@ -450,14 +479,18 @@ pub struct App {
     pub releases_error: Option<String>,
     pub search: String,
     pub installed_only: bool,
-    pub show_quick: bool,
+    pub library_selection: Option<PathBuf>,
+    pub profile_section: views::ProfileSection,
     pub profile_search: String,
     pub selected_mc: Option<String>,
     pub selected_loader: Option<LoaderKind>,
     pub loader_cache: HashMap<String, LoaderCache>,
-    pub loader_loading: bool,
+    opti_loading: bool,
+    opti: Option<Vec<OptiBuild>>,
+    opti_failed: bool,
     pub installed_specs: HashSet<String>,
     pub profiles: Vec<Instance>,
+    quick_profiles: Vec<Instance>,
     /// Последний запущенный профиль/версия (по `last_played_at`).
     pub last_played: Option<Instance>,
     pub installed: Option<Installed>,
@@ -481,7 +514,6 @@ pub struct App {
     pub dialog: Dialog,
     pub draft: SettingsDraft,
     pub offline_name: String,
-    pub snow: Vec<theme::Snowflake>,
     pub logs: Vec<String>,
     log_tail: LogTail,
     pub follow_logs: bool,
@@ -522,9 +554,8 @@ pub struct App {
     pending_home: bool,
     pending_build: bool,
     auth_seq: u64,
-    pub tab_started: f64,
     last_log_read_ms: u64,
-    last_scan_ms: u64,
+    last_log_path: PathBuf,
     last_viewport: Option<(u32, u32)>,
     runtime: tokio::runtime::Runtime,
     tx: Sender<Event>,
@@ -564,7 +595,7 @@ impl App {
                 cleanup.cleanup_partials();
             });
         }
-        theme::install(&cc.egui_ctx);
+        theme::install(&cc.egui_ctx, &launcher.settings.theme);
 
         let mut app = Self {
             launcher,
@@ -574,14 +605,18 @@ impl App {
             releases_error: None,
             search: String::new(),
             installed_only: false,
-            show_quick: true,
+            library_selection: None,
+            profile_section: views::ProfileSection::Overview,
             profile_search: String::new(),
             selected_mc: None,
             selected_loader: None,
             loader_cache: HashMap::new(),
-            loader_loading: false,
+            opti_loading: false,
+            opti: None,
+            opti_failed: false,
             installed_specs: HashSet::new(),
             profiles: Vec::new(),
+            quick_profiles: Vec::new(),
             last_played: None,
             installed: None,
             last_instance: None,
@@ -602,11 +637,10 @@ impl App {
             dialog: Dialog::None,
             draft,
             offline_name: String::new(),
-            snow: theme::snowflakes(42),
             logs: Vec::new(),
             log_tail: LogTail::default(),
             follow_logs: true,
-            build_mode: BuildMode::Github,
+            build_mode: BuildMode::Link,
             build_input: String::new(),
             build_path: String::new(),
             build_busy: false,
@@ -643,9 +677,8 @@ impl App {
             pending_home: false,
             pending_build: false,
             auth_seq: 0,
-            tab_started: 0.0,
             last_log_read_ms: 0,
-            last_scan_ms: 0,
+            last_log_path: PathBuf::new(),
             last_viewport: None,
             runtime,
             tx,
@@ -732,7 +765,6 @@ impl App {
     pub fn set_tab(&mut self, ctx: &egui::Context, tab: Tab) {
         if self.tab != tab {
             self.tab = tab;
-            self.tab_started = ctx.input(|input| input.time);
             self.refresh_instances();
             ctx.request_repaint();
         }
@@ -754,10 +786,9 @@ impl App {
         }
         let last_played = Instance::last_played(&instances);
         self.installed_specs = specs;
-        self.profiles = instances
+        (self.quick_profiles, self.profiles) = instances
             .into_iter()
-            .filter(|instance| instance.config.kind != InstanceKind::Quick)
-            .collect();
+            .partition(|instance| instance.config.kind == InstanceKind::Quick);
         self.profiles
             .sort_by_key(|instance| match instance.config.kind {
                 InstanceKind::Main => 0,
@@ -811,18 +842,31 @@ impl App {
         ready
     }
 
-    pub fn all_instances(&self) -> Vec<Instance> {
-        let mut all = self.profiles.clone();
-        all.extend(self.launcher.quick_instances());
-        all
+    pub fn profile_instances(&self) -> impl Iterator<Item = &Instance> {
+        self.profiles.iter().chain(&self.quick_profiles)
     }
 
-    pub fn visible_profiles(&self) -> Vec<Instance> {
-        let mut list = self.profiles.clone();
-        if self.show_quick {
-            list.extend(self.launcher.quick_instances());
-        }
-        list
+    pub fn all_instances(&self) -> Vec<Instance> {
+        self.profile_instances().cloned().collect()
+    }
+
+    pub fn library_profile(&self) -> Option<Instance> {
+        let preferred = self
+            .library_selection
+            .as_ref()
+            .or_else(|| self.last_played.as_ref().map(|instance| &instance.dir));
+        preferred
+            .and_then(|path| {
+                self.profile_instances()
+                    .find(|instance| &instance.dir == path)
+            })
+            .or_else(|| self.profile_instances().next())
+            .cloned()
+    }
+
+    pub fn select_library_profile(&mut self, instance: &Instance) {
+        self.library_selection = Some(instance.dir.clone());
+        self.profile_section = views::ProfileSection::Overview;
     }
 
     pub fn main_profile(&self) -> Option<&Instance> {
@@ -836,7 +880,7 @@ impl App {
             .last_viewport
             .map(|(width, _)| width as f32)
             .unwrap_or_else(|| ctx.screen_rect().width());
-        (total - 232.0 - 60.0).max(320.0)
+        (total - 48.0).max(320.0)
     }
 
     pub fn instance_has_mods(instance: &Instance) -> bool {
@@ -883,12 +927,57 @@ impl App {
     pub fn loader_version(&self, kind: LoaderKind) -> Option<&str> {
         let minecraft = self.selected_mc.as_ref()?;
         let cache = self.loader_cache.get(minecraft)?;
-        match kind {
-            LoaderKind::Fabric => cache.fabric.as_deref(),
-            LoaderKind::Quilt => cache.quilt.as_deref(),
-            LoaderKind::Forge => cache.forge.as_deref(),
-            LoaderKind::NeoForge => cache.neoforge.as_deref(),
-            LoaderKind::OptiFine => None,
+        cache.get(&kind)?.as_ref().ok()?.as_deref()
+    }
+
+    pub fn loader_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        mc: &str,
+        selected: &mut Option<LoaderKind>,
+    ) {
+        if mc.is_empty() {
+            return;
+        }
+        self.load_loaders(ui.ctx(), mc.to_owned());
+        let Some(cache) = self.loader_cache.get(mc) else {
+            return;
+        };
+        let mut errors = Vec::new();
+        ui.horizontal_wrapped(|ui| {
+            if theme::chip(ui, "Vanilla", selected.is_none(), true).clicked() {
+                *selected = None;
+            }
+            for kind in LOADERS {
+                match cache.get(&kind) {
+                    Some(Ok(Some(v))) => {
+                        let chip = theme::chip(ui, kind.label(), *selected == Some(kind), true)
+                            .clone()
+                            .on_hover_text(v);
+                        if chip.clicked() {
+                            *selected = Some(kind)
+                        }
+                    }
+                    Some(Err(_)) => errors.push(kind.label()),
+                    _ => {}
+                }
+            }
+            if cache.len() < LOADERS.len() {
+                ui.spinner();
+                ui.small("Проверяем совместимость…");
+            }
+        });
+        if !errors.is_empty() && cache.len() == LOADERS.len() {
+            ui.horizontal_wrapped(|ui| {
+                ui.small(format!("Нет ответа от {}", errors.join(", ")));
+                if ui.small_button("Повторить").clicked() {
+                    if let Some(mut loaded) = self.loader_cache.remove(mc) {
+                        loaded.retain(|_, result| result.is_ok());
+                        self.request_missing(ui.ctx(), mc.to_owned(), loaded);
+                    }
+                    ui.ctx().request_repaint();
+                }
+            });
         }
     }
 
@@ -901,34 +990,40 @@ impl App {
     }
 
     fn load_loaders(&mut self, ctx: &egui::Context, minecraft: String) {
-        self.loader_loading = true;
-        let http = self.launcher.http.clone();
-        let tx = self.tx.clone();
-        let ctx_clone = ctx.clone();
-        self.runtime.spawn(async move {
-            let minecraft_clone = minecraft.clone();
-            let fabric = okruga_core::loader::latest(&http, LoaderKind::Fabric, &minecraft)
+        if self.loader_cache.contains_key(&minecraft) {
+            return;
+        }
+        self.request_missing(ctx, minecraft, HashMap::new());
+    }
+
+    fn request_missing(&mut self, ctx: &egui::Context, minecraft: String, loaded: LoaderCache) {
+        let cache = self.loader_cache.entry(minecraft.clone()).or_insert(loaded);
+        for kind in LOADERS {
+            if cache.contains_key(&kind) {
+                continue;
+            }
+            let (http, tx, ctx, mc) = (
+                self.launcher.http.clone(),
+                self.tx.clone(),
+                ctx.clone(),
+                minecraft.clone(),
+            );
+            self.runtime.spawn(async move {
+                let result = match tokio::time::timeout(
+                    std::time::Duration::from_secs(12),
+                    okruga_core::loader::latest(&http, kind, &mc),
+                )
                 .await
-                .ok();
-            let quilt = okruga_core::loader::latest(&http, LoaderKind::Quilt, &minecraft_clone)
-                .await
-                .ok();
-            let forge = okruga_core::loader::latest(&http, LoaderKind::Forge, &minecraft)
-                .await
-                .ok();
-            let neoforge =
-                okruga_core::loader::latest(&http, LoaderKind::NeoForge, &minecraft_clone)
-                    .await
-                    .ok();
-            let _ = tx.send(Event::Loaders {
-                minecraft,
-                fabric,
-                quilt,
-                forge,
-                neoforge,
+                {
+                    Ok(Ok(v)) => Ok(Some(v)),
+                    Ok(Err(e)) if e.is::<okruga_core::loader::Unavailable>() => Ok(None),
+                    Ok(Err(e)) => Err(e.to_string()),
+                    Err(_) => Err("Таймаут".into()),
+                };
+                let _ = tx.send(Event::LoaderChecked(mc, kind, result));
+                ctx.request_repaint();
             });
-            ctx_clone.request_repaint();
-        });
+        }
     }
 
     pub fn check_update(&mut self, ctx: &egui::Context) {
@@ -962,6 +1057,10 @@ impl App {
     pub fn load_releases(&mut self, ctx: &egui::Context, force: bool) {
         if force {
             self.launcher.meta.invalidate_manifest();
+            self.loader_cache.retain(|_, c| c.len() < LOADERS.len());
+            self.selected_loader = None;
+            self.opti = None;
+            self.opti_failed = false;
         }
         let meta = self.launcher.meta.clone();
         let tx = self.tx.clone();
@@ -1199,9 +1298,9 @@ impl App {
                         let source = BuildSource::local(PathBuf::from(&input));
                         launcher.fetch_build(&source).await?
                     }
-                    BuildMode::Github | BuildMode::Url => {
+                    BuildMode::Link => {
                         let mut source = BuildSource::from_input(&input)?;
-                        if mode == BuildMode::Github && !path.is_empty() {
+                        if !path.is_empty() {
                             if let BuildSource::Github {
                                 owner,
                                 repo,
@@ -1405,14 +1504,16 @@ impl App {
 
     /// Живой поиск с задержкой после последнего символа.
     pub fn tick_mods_search(&mut self, ctx: &egui::Context) {
-        if self.tab != Tab::Mods || !self.mods_enabled() {
+        if self.tab != Tab::Mods || self.mods_query_dirty_at.is_none() || !self.mods_enabled() {
             return;
         }
         let Some(at) = self.mods_query_dirty_at else {
             return;
         };
         let now = ctx.input(|input| input.time);
-        if now - at > 0.45 {
+        if now - at < 0.45 {
+            ctx.request_repaint_after(Duration::from_secs_f64(0.45 - (now - at)));
+        } else {
             self.mods_query_dirty_at = None;
             self.search_mods_page(ctx, false);
         }
@@ -1764,17 +1865,12 @@ impl App {
                 ui,
                 "Файл мода будет удалён из папки профиля. Это действие нельзя отменить.",
                 11.5,
-                theme::MUTED,
+                theme::colors().muted,
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Убрать").color(egui::Color32::WHITE),
-                        )
-                        .fill(theme::RED),
-                    )
+                    .add(egui::Button::new(egui::RichText::new("Убрать")).fill(theme::colors().red))
                     .clicked()
                 {
                     confirm = true;
@@ -2185,6 +2281,19 @@ impl App {
         }
     }
 
+    pub fn set_appearance(&mut self, ctx: &egui::Context, theme: &str, animate: bool) {
+        let mut settings = self.launcher.settings.clone();
+        settings.theme = theme.to_string();
+        settings.animations = animate;
+        match settings.save(&self.launcher.paths.settings_file()) {
+            Ok(()) => {
+                self.launcher.settings = settings;
+                theme::apply(ctx, theme);
+            }
+            Err(error) => self.notify(ctx, Message::error(format!("{error:#}"))),
+        }
+    }
+
     pub fn test_game_dir(&mut self, ctx: &egui::Context) {
         let path = optional(&self.draft.game_dir).map(PathBuf::from);
         let path = match path {
@@ -2333,19 +2442,15 @@ impl App {
             .unwrap_or_else(|| game.join("logs").join("latest.log"))
     }
 
-    pub fn refresh_logs(&mut self, force: bool) {
+    pub fn refresh_logs_at(&mut self, path: &Path, force: bool) {
         let now = now_ms();
-        if !force && now.saturating_sub(self.last_log_read_ms) < 1000 {
+        let same_path = self.last_log_path == path;
+        if same_path && !force && now.saturating_sub(self.last_log_read_ms) < 1000 {
             return;
         }
         self.last_log_read_ms = now;
-        let mut path = self.log_path();
-        if std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) == 0 {
-            if let Some(instance) = &self.last_instance {
-                path = instance.launcher_log_file();
-            }
-        }
-        match self.log_tail.read(&path, force) {
+        self.last_log_path = path.to_path_buf();
+        match self.log_tail.read(path, force || !same_path) {
             Ok(update) => {
                 if update.reset {
                     self.logs.clear();
@@ -2411,23 +2516,15 @@ impl App {
                     }
                     Err(error) => self.releases_error = Some(error),
                 },
-                Event::Loaders {
-                    minecraft,
-                    fabric,
-                    quilt,
-                    forge,
-                    neoforge,
-                } => {
-                    self.loader_cache.insert(
-                        minecraft,
-                        LoaderCache {
-                            fabric,
-                            quilt,
-                            forge,
-                            neoforge,
-                        },
-                    );
-                    self.loader_loading = false;
+                Event::LoaderChecked(mc, kind, result) => {
+                    if let Some(cache) = self.loader_cache.get_mut(&mc) {
+                        cache.insert(kind, result);
+                    }
+                }
+                Event::OptiIndex(rows) => {
+                    self.opti_loading = false;
+                    self.opti_failed = rows.is_none();
+                    self.opti = rows;
                 }
                 Event::Progress(update) => {
                     if !update.label.is_empty() {
@@ -2436,6 +2533,11 @@ impl App {
                     self.progress = Some(update);
                 }
                 Event::Installed(installed) => {
+                    let imported = self.tab == Tab::Builds && self.job == JobKind::Build;
+                    if imported {
+                        self.select_library_profile(&installed.instance);
+                        self.set_tab(ctx, Tab::Profiles);
+                    }
                     self.java = Some(installed.java.clone());
                     self.last_instance = Some(installed.instance.clone());
                     self.installed = Some(*installed);
@@ -2701,7 +2803,8 @@ impl App {
                     self.stage.clear();
                     self.progress = None;
                     match result {
-                        Ok(_) => {
+                        Ok(instance) => {
+                            self.select_library_profile(&instance);
                             if matches!(self.dialog, Dialog::Profile(_)) {
                                 self.dialog = Dialog::None;
                             }
@@ -2741,6 +2844,21 @@ impl App {
         }
     }
 
+    fn open_catalog(&mut self, ctx: &egui::Context) {
+        let target = (self.tab == Tab::Profiles)
+            .then(|| self.library_profile())
+            .flatten()
+            .filter(Self::instance_has_mods);
+        self.set_tab(ctx, Tab::Mods);
+        self.mods_view = ModsView::Store;
+        if let Some(profile) = target {
+            if self.mods_slug.as_ref() != Some(&profile.config.slug) {
+                self.mods_slug = Some(profile.config.slug);
+                self.reset_mods_store(ctx);
+            }
+        }
+    }
+
     fn handle_hotkeys(&mut self, ctx: &egui::Context) {
         let (home, profiles, settings, mods, builds, play, accounts) = ctx.input(|input| {
             (
@@ -2757,8 +2875,7 @@ impl App {
             self.set_tab(ctx, Tab::Home);
         }
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
-            self.set_tab(ctx, Tab::Mods);
-            self.mods_view = ModsView::Store;
+            self.open_catalog(ctx);
             self.mods_focus_search = true;
         }
         if profiles {
@@ -2768,13 +2885,21 @@ impl App {
             self.set_tab(ctx, Tab::Settings);
         }
         if mods {
-            self.set_tab(ctx, Tab::Mods);
+            self.open_catalog(ctx);
         }
         if builds {
             self.set_tab(ctx, Tab::Builds);
         }
         if play {
-            self.start_play(ctx);
+            match self.tab {
+                Tab::Home => self.start_play(ctx),
+                Tab::Profiles => {
+                    if let Some(instance) = self.library_profile() {
+                        self.play_profile(ctx, instance);
+                    }
+                }
+                _ => {}
+            }
         }
         if accounts {
             self.dialog = Dialog::Accounts;
@@ -2789,20 +2914,20 @@ impl App {
             .exact_height(64.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::SIDEBAR)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                    .fill(theme::colors().surface)
+                    .stroke(egui::Stroke::new(1.0, theme::colors().border))
                     .inner_margin(egui::Margin::symmetric(18, 8)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if self.playing {
-                        theme::status_dot(ui, theme::GREEN, "Игра запущена");
+                        theme::status_dot(ui, theme::colors().green, "Игра запущена");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             theme::label(
                                 ui,
                                 "Minecraft работает в отдельном окне",
                                 10.5,
-                                theme::FAINT,
+                                theme::colors().faint,
                             );
                         });
                     } else {
@@ -2829,7 +2954,7 @@ impl App {
                                 } else {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
-                                        theme::label(ui, &self.stage, 11.0, theme::MUTED);
+                                        theme::label(ui, &self.stage, 11.0, theme::colors().muted);
                                     });
                                 }
                             },
@@ -2848,229 +2973,76 @@ impl App {
             });
     }
 
-    fn sidebar(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("sidebar")
-            .resizable(false)
-            .exact_width(232.0)
+    fn top_bar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("navigation")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::SIDEBAR)
-                    .inner_margin(egui::Margin::symmetric(14, 18)),
+                    .fill(theme::colors().surface)
+                    .stroke(egui::Stroke::new(1.0, theme::colors().border))
+                    .inner_margin(egui::Margin::symmetric(20, 10)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
-                    theme::logo(ui.painter(), rect, theme::ACCENT);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            egui::RichText::new("ОКРУГА")
-                                .font(theme::display(18.0))
-                                .color(theme::TEXT),
-                        );
-                        ui.label(
-                            egui::RichText::new("Minecraft launcher")
-                                .font(theme::proportional(10.0))
-                                .color(theme::MUTED),
-                        );
+                    use theme::pixel;
+                    theme::brand(ui);
+                    ui.add_space(8.);
+                    for (tab, art) in [
+                        (Tab::Profiles, pixel::Art::Library),
+                        (Tab::Home, pixel::Art::Blocks),
+                        (Tab::Mods, pixel::Art::Potion),
+                        (Tab::Settings, pixel::Art::Settings),
+                    ] {
+                        let selected =
+                            self.tab == tab || (tab == Tab::Profiles && self.tab == Tab::Builds);
+                        if pixel::tab(ui, art, tab.label(), selected) {
+                            if tab == Tab::Mods {
+                                self.open_catalog(ctx);
+                            } else {
+                                self.set_tab(ctx, tab);
+                            }
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let account = self
+                            .account
+                            .as_ref()
+                            .map(|account| account.name.as_str())
+                            .unwrap_or("Войти");
+                        let label = shorten(account, 18);
+                        if theme::chip(ui, &label, false, true).clicked() {
+                            self.dialog = Dialog::Accounts;
+                        }
+                        if let Some(update) = &self.update {
+                            if ui
+                                .link("Есть обновление")
+                                .on_hover_text(&update.version)
+                                .clicked()
+                            {
+                                let _ = webbrowser::open(&update.url);
+                            }
+                        }
                     });
                 });
-                ui.add_space(26.0);
-                for tab in [
-                    Tab::Home,
-                    Tab::Profiles,
-                    Tab::Mods,
-                    Tab::Builds,
-                    Tab::Settings,
-                ] {
-                    let response = theme::nav_item_enabled(
-                        ui,
-                        tab.label(),
-                        tab.icon(),
-                        tab.label(),
-                        self.tab == tab,
-                        true,
-                    );
-                    if response.clicked() {
-                        self.set_tab(ctx, tab);
-                    }
-                }
-                ui.add_space(18.0);
-                theme::divider(ui);
-                ui.add_space(12.0);
-                theme::label(ui, "ПАПКА ИГРЫ", 9.5, theme::FAINT);
-                theme::label(
-                    ui,
-                    &self.launcher.game_dir().display().to_string(),
-                    9.5,
-                    theme::MUTED,
-                );
-                if self.busy {
-                    ui.add_space(10.0);
-                    if let Some(progress) = &self.progress {
-                        let fraction = if progress.total > 0 {
-                            progress.done as f32 / progress.total as f32
-                        } else {
-                            0.0
-                        };
-                        let detail = if progress.total > 0 {
-                            format!(
-                                "{:>4.0}% · {:.0}/{:.0} МБ",
-                                fraction * 100.0,
-                                progress.done as f64 / 1048576.0,
-                                progress.total as f64 / 1048576.0
-                            )
-                        } else {
-                            "…".to_string()
-                        };
-                        theme::progress(ui, fraction, &self.stage, &detail);
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            theme::label(ui, &self.stage, 10.5, theme::MUTED);
-                        });
-                    }
-                }
-                if let Some(update) = self.update.clone() {
-                    ui.add_space(8.0);
-                    let (rect, response) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 28.0),
-                        egui::Sense::click(),
-                    );
-                    if response.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            egui::CornerRadius::same(8),
-                            theme::SURFACE_2,
-                        );
-                    }
-                    theme::icon(
-                        ui.painter(),
-                        egui::Rect::from_center_size(
-                            egui::pos2(rect.left() + 14.0, rect.center().y),
-                            egui::vec2(14.0, 14.0),
-                        ),
-                        Icon::Download,
-                        theme::ACCENT,
-                    );
-                    ui.painter().text(
-                        egui::pos2(rect.left() + 30.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        format!("Обновление {}", update.version),
-                        theme::proportional(11.5),
-                        theme::ACCENT,
-                    );
-                    if response.clicked() {
-                        let _ = webbrowser::open(&update.url);
-                    }
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.label(
-                        egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                            .font(theme::proportional(10.0))
-                            .color(theme::FAINT),
-                    );
-                    ui.add_space(10.0);
-                    self.account_card(ui);
-                });
             });
-    }
-
-    fn account_card(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 62.0), egui::Sense::click());
-        let hover = ui.ctx().animate_bool_with_time(
-            egui::Id::new("account-card"),
-            response.hovered(),
-            0.12,
-        );
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(10),
-            theme::lerp(theme::SURFACE, theme::SURFACE_3, hover),
-        );
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(10),
-            egui::Stroke::new(1.0, theme::BORDER),
-            egui::StrokeKind::Inside,
-        );
-        let avatar = egui::Rect::from_center_size(
-            egui::Pos2::new(rect.left() + 31.0, rect.center().y),
-            egui::vec2(34.0, 34.0),
-        );
-        ui.painter()
-            .circle_filled(avatar.center(), 17.0, theme::ACCENT_DIM);
-        let initial = self
-            .account
-            .as_ref()
-            .map(|account| account.name.chars().next().unwrap_or('?'))
-            .unwrap_or('?');
-        ui.painter().text(
-            avatar.center(),
-            egui::Align2::CENTER_CENTER,
-            initial.to_uppercase().to_string(),
-            theme::proportional(15.0),
-            theme::TEXT,
-        );
-        let name = self
-            .account
-            .as_ref()
-            .map(|account| account.name.as_str())
-            .unwrap_or("Войти");
-        ui.painter().text(
-            egui::Pos2::new(rect.left() + 58.0, rect.center().y - 8.0),
-            egui::Align2::LEFT_CENTER,
-            name,
-            theme::proportional(13.5),
-            theme::TEXT,
-        );
-        let subtitle = self
-            .account
-            .as_ref()
-            .map(|account| format!("{} · сменить", account.kind.label()))
-            .unwrap_or_else(|| "офлайн-профиль".to_string());
-        ui.painter().text(
-            egui::Pos2::new(rect.left() + 58.0, rect.center().y + 9.0),
-            egui::Align2::LEFT_CENTER,
-            subtitle,
-            theme::proportional(10.5),
-            theme::MUTED,
-        );
-        if response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if response.clicked() {
-            self.dialog = Dialog::Accounts;
-        }
     }
 
     fn content(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
-                    .inner_margin(egui::Margin::symmetric(30, 24)),
+                    .fill(theme::colors().bg)
+                    .inner_margin(egui::Margin::symmetric(24, 20)),
             )
             .show(ctx, |ui| {
-                let dt = ctx.input(|input| input.stable_dt).min(0.1);
-                theme::paint_canvas(
-                    ui,
-                    &mut self.snow,
-                    dt,
-                    self.tab == Tab::Home && self.launcher.settings.animations,
-                );
-                let fade = ((ctx.input(|input| input.time) - self.tab_started) / 0.16)
-                    .clamp(0.0, 1.0) as f32;
-                ui.set_opacity(if self.tab_started == 0.0 { 1.0 } else { fade });
-                if self.tab_started != 0.0 && fade < 1.0 {
-                    ui.add_space((1.0 - fade) * 6.0);
-                }
                 match self.tab {
                     Tab::Home => views::home(self, ui),
                     Tab::Profiles => views::profiles(self, ui),
                     Tab::Mods => views::mods(self, ui),
-                    Tab::Builds => views::builds(self, ui),
+                    Tab::Builds => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("import")
+                            .show(ui, |ui| views::builds(self, ui));
+                    }
                     Tab::Settings => views::settings(self, ui),
                 }
                 if let Some(message) = &self.message {
@@ -3110,12 +3082,12 @@ impl App {
         let mut offline = false;
         let mut close = false;
         dialog_window(ctx, "Аккаунты", 450.0, |ui| {
-            theme::label(ui, "ОФЛАЙН-ВХОД", 9.5, theme::FAINT);
+            theme::label(ui, "ОФЛАЙН-ВХОД", 9.5, theme::colors().faint);
             theme::label(
                 ui,
                 "Ник и UUID создаются локально и хранятся только на этом компьютере.",
                 11.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
             ui.add_space(6.0);
             for account in self.accounts.accounts() {
@@ -3135,9 +3107,9 @@ impl App {
                 );
                 let painter = ui.painter();
                 let fill = if selected {
-                    egui::Color32::from_rgba_unmultiplied(214, 164, 76, 24)
+                    theme::colors().accent_dim
                 } else if hover > 0.01 {
-                    theme::SURFACE
+                    theme::colors().surface
                 } else {
                     egui::Color32::TRANSPARENT
                 };
@@ -3146,7 +3118,7 @@ impl App {
                     painter.rect_stroke(
                         rect,
                         egui::CornerRadius::same(10),
-                        egui::Stroke::new(1.0, theme::ACCENT),
+                        egui::Stroke::new(1.0, theme::colors().accent),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -3154,7 +3126,7 @@ impl App {
                     egui::pos2(rect.left() + 34.0, rect.center().y),
                     egui::vec2(36.0, 36.0),
                 );
-                painter.circle_filled(avatar.center(), 18.0, theme::ACCENT_DIM);
+                painter.circle_filled(avatar.center(), 18.0, theme::colors().accent_dim);
                 painter.text(
                     avatar.center(),
                     egui::Align2::CENTER_CENTER,
@@ -3166,14 +3138,14 @@ impl App {
                         .to_uppercase()
                         .to_string(),
                     theme::proportional(15.0),
-                    theme::TEXT,
+                    theme::colors().text,
                 );
                 painter.text(
                     egui::pos2(rect.left() + 62.0, rect.center().y - 8.0),
                     egui::Align2::LEFT_CENTER,
                     &account.name,
                     theme::proportional(14.0),
-                    theme::TEXT,
+                    theme::colors().text,
                 );
                 painter.text(
                     egui::pos2(rect.left() + 62.0, rect.center().y + 10.0),
@@ -3184,7 +3156,7 @@ impl App {
                         &account.uuid[..8.min(account.uuid.len())]
                     ),
                     theme::proportional(10.5),
-                    theme::MUTED,
+                    theme::colors().muted,
                 );
                 let trash_rect = egui::Rect::from_center_size(
                     egui::pos2(rect.right() - 24.0, rect.center().y),
@@ -3200,9 +3172,9 @@ impl App {
                     trash_rect.shrink(8.0),
                     Icon::Trash,
                     if trash.hovered() {
-                        theme::RED
+                        theme::colors().red
                     } else {
-                        theme::FAINT
+                        theme::colors().faint
                     },
                 );
                 if selected {
@@ -3210,7 +3182,7 @@ impl App {
                         egui::pos2(rect.right() - 56.0, rect.center().y),
                         egui::vec2(16.0, 16.0),
                     );
-                    theme::icon(ui.painter(), check, Icon::Check, theme::ACCENT);
+                    theme::icon(ui.painter(), check, Icon::Check, theme::colors().accent);
                 }
                 if trash.clicked() {
                     remove = Some(account.id.clone());
@@ -3222,7 +3194,12 @@ impl App {
             if self.accounts.accounts().is_empty() {
                 theme::surface().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::label(ui, "Пока нет ни одного аккаунта", 12.0, theme::MUTED);
+                    theme::label(
+                        ui,
+                        "Пока нет ни одного аккаунта",
+                        12.0,
+                        theme::colors().muted,
+                    );
                 });
             }
             ui.add_space(6.0);
@@ -3238,7 +3215,7 @@ impl App {
                     "Системное хранилище паролей недоступно на этой ОС: токены Microsoft/Ely.by лежат в accounts.json."
                 },
                 9.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
             ui.add_space(4.0);
             if theme::primary_button(ui, "Добавить офлайн-профиль", true, Some(Icon::Plus))
@@ -3287,16 +3264,13 @@ impl App {
                 ui,
                 &format!("Аккаунт «{name}» будет удалён с этого компьютера."),
                 12.5,
-                theme::TEXT,
+                theme::colors().text,
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui
                     .add(
-                        egui::Button::new(
-                            egui::RichText::new("Удалить").color(egui::Color32::WHITE),
-                        )
-                        .fill(theme::RED),
+                        egui::Button::new(egui::RichText::new("Удалить")).fill(theme::colors().red),
                     )
                     .clicked()
                 {
@@ -3329,11 +3303,11 @@ impl App {
                 ui,
                 "Откройте страницу входа и введите код. Окно можно не закрывать — после подтверждения аккаунт появится автоматически.",
                 11.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
             if let Some(error) = &error {
                 ui.add_space(6.0);
-                theme::label(ui, error, 11.0, theme::RED);
+                theme::label(ui, error, 11.0, theme::colors().red);
             }
             if let Some(code) = &code {
                 ui.add_space(10.0);
@@ -3341,19 +3315,22 @@ impl App {
                     egui::vec2(ui.available_width(), 54.0),
                     egui::Sense::hover(),
                 );
-                ui.painter()
-                    .rect_filled(rect, egui::CornerRadius::same(10), theme::SURFACE);
+                ui.painter().rect_filled(
+                    rect,
+                    egui::CornerRadius::same(10),
+                    theme::colors().surface,
+                );
                 ui.painter().text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
                     &code.user_code,
                     theme::mono(28.0),
-                    theme::ACCENT,
+                    theme::colors().accent,
                 );
                 ui.add_space(4.0);
-                theme::label(ui, &code.verification_uri, 10.5, theme::FAINT);
+                theme::label(ui, &code.verification_uri, 10.5, theme::colors().faint);
                 if !code.message.is_empty() {
-                    theme::label(ui, &code.message, 10.0, theme::MUTED);
+                    theme::label(ui, &code.message, 10.0, theme::colors().muted);
                 }
                 ui.add_space(6.0);
                 if theme::secondary_button(ui, "Открыть страницу входа", true).clicked()
@@ -3362,12 +3339,12 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    theme::label(ui, "Ждём подтверждения…", 10.5, theme::MUTED);
+                    theme::label(ui, "Ждём подтверждения…", 10.5, theme::colors().muted);
                 });
             } else if error.is_none() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    theme::label(ui, "Получаем код устройства…", 10.5, theme::MUTED);
+                    theme::label(ui, "Получаем код устройства…", 10.5, theme::colors().muted);
                 });
             }
             ui.add_space(8.0);
@@ -3405,7 +3382,7 @@ impl App {
                     egui::vec2(48.0, 48.0),
                 );
                 ui.painter()
-                    .circle_filled(avatar.center(), 24.0, theme::ACCENT_DIM);
+                    .circle_filled(avatar.center(), 24.0, theme::colors().accent_dim);
                 let initial = self
                     .offline_name
                     .chars()
@@ -3418,22 +3395,27 @@ impl App {
                     egui::Align2::CENTER_CENTER,
                     initial,
                     theme::proportional(20.0),
-                    theme::TEXT,
+                    theme::colors().text,
                 );
                 ui.add_space(56.0);
                 ui.vertical(|ui| {
-                    theme::label(ui, "Профиль для игры", 13.0, theme::TEXT);
-                    theme::label(ui, "UUID создастся автоматически", 10.5, theme::MUTED);
+                    theme::label(ui, "Профиль для игры", 13.0, theme::colors().text);
+                    theme::label(
+                        ui,
+                        "UUID создастся автоматически",
+                        10.5,
+                        theme::colors().muted,
+                    );
                 });
             });
             ui.add_space(8.0);
-            theme::label(ui, "Ник", 11.0, theme::MUTED);
+            theme::label(ui, "Ник", 11.0, theme::colors().muted);
             ui.add(egui::TextEdit::singleline(&mut self.offline_name).desired_width(f32::INFINITY));
             theme::label(
                 ui,
                 "Например: Steve. 1–16 символов: латиница, цифры, подчёркивание",
                 10.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
             ui.add_space(8.0);
             if theme::primary_button(ui, "Создать профиль", true, Some(Icon::Check)).clicked()
@@ -3464,8 +3446,21 @@ impl App {
         let mut do_search = false;
         let mut choose_optifine = false;
         let mut cached_optifine = None;
-        let optifine_cached = okruga_core::loader::optifine::list_cached(&self.launcher.game_dir());
-        let width = 560.0;
+        if !self.opti_loading && self.opti.is_none() && !self.opti_failed {
+            self.opti_loading = true;
+            let (http, tx, ctx) = (self.launcher.http.clone(), self.tx.clone(), ctx.clone());
+            self.runtime.spawn(async move {
+                let rows = http
+                    .get_bytes_limited("https://optifine.net/downloads", 4_000_000)
+                    .await
+                    .ok()
+                    .and_then(|b| opti_index(&String::from_utf8_lossy(&b)));
+                let _ = tx.send(Event::OptiIndex(rows));
+                ctx.request_repaint();
+            });
+        }
+
+        let width = 620.0;
         let busy = form.busy;
         let can_submit = std::cell::Cell::new(false);
         dialog_window_footer(
@@ -3477,101 +3472,181 @@ impl App {
             },
             width,
             |ui| {
-                theme::label(ui, "Название", 11.0, theme::MUTED);
+                theme::label(ui, "Название", 11.0, theme::colors().muted);
                 ui.add(
                     egui::TextEdit::singleline(&mut form.name)
                         .hint_text("Например, С выживанием")
                         .desired_width(f32::INFINITY),
                 );
+                let previous = (form.minecraft.clone(), form.loader);
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        theme::label(ui, "Версия Minecraft", 11.0, theme::MUTED);
-                        if editing {
-                            theme::label(ui, &form.minecraft, 13.0, theme::TEXT);
-                        } else {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut form.minecraft)
-                                    .desired_width(160.0),
-                            );
+                    theme::label(ui, "Minecraft", 14.0, theme::colors().muted);
+                    if editing {
+                        ui.label(&form.minecraft);
+                    } else {
+                        egui::ComboBox::from_id_salt("minecraft-release")
+                            .selected_text(&form.minecraft)
+                            .width(160.0)
+                            .height(280.0)
+                            .show_ui(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut form.version_filter)
+                                        .desired_width(145.0)
+                                        .hint_text("Найти версию"),
+                                );
+                                let query = form.version_filter.trim().to_lowercase();
+                                let mut found = false;
+                                for version in &self.releases {
+                                    if !version.to_lowercase().contains(&query) {
+                                        continue;
+                                    }
+                                    found = true;
+                                    if ui
+                                        .selectable_label(form.minecraft == *version, version)
+                                        .clicked()
+                                    {
+                                        form.minecraft.clone_from(version);
+                                        form.version_filter.clear();
+                                        ui.close_menu();
+                                    }
+                                }
+                                if !found {
+                                    ui.label("Нет подходящих версий");
+                                }
+                            });
+                        if self.releases.is_empty() {
+                            if self.releases_error.is_some() {
+                                if ui.button("Загрузить версии").clicked() {
+                                    self.load_releases(ctx, true);
+                                }
+                            } else {
+                                ui.spinner();
+                            }
+                        }
+                    }
+                });
+                if editing {
+                    ui.label(form.loader.map_or("Vanilla", |k| k.label()));
+                } else {
+                    if previous.0 != form.minecraft {
+                        form.loader = None;
+                    }
+                    ui.add_enabled_ui(!busy, |ui| {
+                        self.loader_picker(ui, &form.minecraft, &mut form.loader);
+                    });
+                }
+                if previous != (form.minecraft.clone(), form.loader) {
+                    self.profile_search_seq = self.profile_search_seq.wrapping_add(1);
+                    if form.loader == Some(LoaderKind::OptiFine) {
+                        form.loader = None;
+                    }
+                    form.loader_version = None;
+                    form.optifine = None;
+                    form.search_results.clear();
+                    form.search_error = None;
+                    form.search_loading = false;
+                    form.selected.clear();
+                }
+                if let Some(version) = form.optifine.clone() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!(
+                            "OptiFine {version} · Forge {}",
+                            form.loader_version.as_deref().unwrap_or_default()
+                        ));
+                        if ui.small_button("Убрать").clicked() {
+                            form.optifine = None;
+                            if !editing {
+                                form.loader_version = None;
+                            }
                         }
                     });
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        theme::label(ui, "Загрузчик", 11.0, theme::MUTED);
-                        ui.horizontal(|ui| {
-                            for (kind, label) in [
-                                (None, "Vanilla"),
-                                (Some(LoaderKind::Fabric), "Fabric"),
-                                (Some(LoaderKind::Quilt), "Quilt"),
-                                (Some(LoaderKind::Forge), "Forge"),
-                                (Some(LoaderKind::NeoForge), "NeoForge"),
-                            ] {
+                }
+                let forge = form.loader == Some(LoaderKind::Forge);
+                let opti = form.loader == Some(LoaderKind::OptiFine);
+                let builds: Vec<_> = self
+                    .opti
+                    .iter()
+                    .flatten()
+                    .filter(|b| {
+                        b.mc == form.minecraft
+                            && (!forge
+                                || b.forge.is_some()
+                                    && (!editing || b.forge == form.loader_version))
+                    })
+                    .collect();
+                if (opti || forge || !editing && form.loader.is_none())
+                    && (!builds.is_empty() || self.opti_failed || opti || form.optifine.is_some())
+                {
+                    let current = if forge {
+                        form.optifine.as_deref()
+                    } else {
+                        form.loader_version.as_deref()
+                    };
+                    let label = if self.opti_failed {
+                        "Локальный JAR · каталог OptiFine недоступен".to_owned()
+                    } else {
+                        format!(
+                            "OptiFine · {}",
+                            current
+                                .or_else(|| builds.first().map(|b| b.edition.as_str()))
+                                .unwrap_or("JAR")
+                        )
+                    };
+                    egui::CollapsingHeader::new(label)
+                        .id_salt("optifine-file")
+                        .show(ui, |ui| {
+                            if self.opti_failed && ui.small_button("Повторить проверку").clicked()
+                            {
+                                self.opti_failed = false;
+                            }
+                            if forge && self.opti_failed {
+                                ui.small("Для проверки версии Forge нужен каталог OptiFine.");
+                                return;
+                            }
+                            ui.hyperlink_to(
+                                "Официальные загрузки OptiFine",
+                                "https://optifine.net/downloads",
+                            );
+                            if ui.button("Выбрать JAR для этой версии").clicked()
+                            {
+                                choose_optifine = true;
+                            }
+                            if forge && !editing {
+                                ui.small("Версия Forge будет подобрана по таблице OptiFine.");
+                            }
+                            for installer in okruga_core::loader::optifine::list_cached(
+                                &self.launcher.game_dir(),
+                            )
+                            .into_iter()
+                            .filter(|i| {
+                                i.minecraft == form.minecraft
+                                    && (self.opti_failed
+                                        || builds.iter().any(|b| b.edition == i.edition_release))
+                            })
+                            .take(6)
+                            {
                                 if ui
-                                    .add_enabled(
-                                        !editing,
-                                        egui::Button::new(label).selected(form.loader == kind),
-                                    )
+                                    .small_button(format!(
+                                        "Из кэша · {}",
+                                        installer.edition_release
+                                    ))
                                     .clicked()
-                                    && form.loader != kind
                                 {
-                                    form.loader = kind;
-                                    form.loader_version = None;
-                                    form.optifine = None;
-                                    form.search_results.clear();
-                                    form.search_error = None;
-                                    form.search_loading = false;
-                                    form.selected.clear();
+                                    cached_optifine = Some(installer);
                                 }
                             }
                         });
-                        ui.add_space(4.0);
-                        let optifine_label = form
-                            .optifine
-                            .as_deref()
-                            .or(form.loader_version.as_deref())
-                            .map(|version| format!("OptiFine {version}"))
-                            .unwrap_or_else(|| "OptiFine…".to_string());
-                        let button_text = if form.optifine.is_some() {
-                            format!("{optifine_label} · заменить (мод Forge)")
-                        } else if form.loader == Some(LoaderKind::OptiFine) {
-                            format!("{optifine_label} · заменить")
-                        } else if form.loader == Some(LoaderKind::NeoForge) {
-                            "OptiFine: только Forge".to_string()
-                        } else {
-                            "Выбрать OptiFine installer…".to_string()
-                        };
-                        let can_pick = form.loader != Some(LoaderKind::NeoForge)
-                            && (!editing
-                                || matches!(
-                                    form.loader,
-                                    Some(LoaderKind::Forge) | Some(LoaderKind::OptiFine)
-                                ));
-                        if theme::secondary_button(ui, &button_text, can_pick).clicked() {
-                            choose_optifine = true;
-                        }
-                        if can_pick && !optifine_cached.is_empty() {
-                            theme::label(ui, "Из кэша:", 10.0, theme::FAINT);
-                            ui.horizontal_wrapped(|ui| {
-                                for installer in optifine_cached.iter().rev().take(6) {
-                                    let text = format!(
-                                        "{} {}",
-                                        installer.minecraft, installer.edition_release
-                                    );
-                                    if theme::chip(ui, &text, false, true).clicked() {
-                                        cached_optifine = Some(installer.clone());
-                                    }
-                                }
-                            });
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                theme::label(ui, "Моды Modrinth", 11.0, theme::MUTED);
+                }
+                if let Some(error) = &form.search_error {
+                    theme::label(ui, error, 11.0, theme::colors().red);
+                }
+                if editing || form.loader.is_some_and(|kind| kind.supports_mods()) {
+                    ui.collapsing("Моды Modrinth", |ui| {
                 if editing {
                     let mut remove_index = None;
                     for (index, profile_mod) in form.mods.iter().enumerate() {
                         ui.horizontal(|ui| {
-                            theme::label(ui, &profile_mod.name, 12.0, theme::TEXT);
+                            theme::label(ui, &profile_mod.name, 12.0, theme::colors().text);
                             if ui.small_button("Убрать").clicked() {
                                 remove_index = Some(index);
                             }
@@ -3584,37 +3659,15 @@ impl App {
                         ui,
                         "Добавлять моды удобнее на вкладке «Моды».",
                         10.5,
-                        theme::FAINT,
-                    );
-                } else if form.loader.is_none() {
-                    theme::label(
-                        ui,
-                        "Моды доступны только с Fabric или Quilt.",
-                        11.0,
-                        theme::FAINT,
-                    );
-                } else if form.loader == Some(LoaderKind::OptiFine) {
-                    theme::label(
-                        ui,
-                        "OptiFine standalone не поддерживает моды Modrinth. Для модов выберите Fabric/Forge.",
-                        11.0,
-                        theme::FAINT,
+                        theme::colors().faint,
                     );
                 } else {
-                    if form.loader == Some(LoaderKind::NeoForge) {
-                        theme::label(
-                            ui,
-                            "OptiFine совместим только с Forge; для NeoForge используйте Forge-профиль.",
-                            11.0,
-                            theme::FAINT,
-                        );
-                    }
                     if form.optifine.is_some() {
                         theme::label(
                             ui,
                             "OptiFine будет добавлен в mods/ как Forge-мод; остальные моды ставятся ниже.",
                             11.0,
-                            theme::FAINT,
+                            theme::colors().faint,
                         );
                     }
                     ui.horizontal(|ui| {
@@ -3638,17 +3691,15 @@ impl App {
                     if form.search_loading {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            theme::label(ui, "Ищем моды…", 10.5, theme::MUTED);
+                            theme::label(ui, "Ищем моды…", 10.5, theme::colors().muted);
                         });
                     }
-                    if let Some(error) = &form.search_error {
-                        theme::label(ui, error, 10.5, theme::RED);
-                    }
+
                     if !form.search_results.is_empty() {
                         let mut add = None;
                         egui::Frame::new()
-                            .fill(theme::SURFACE)
-                            .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                            .fill(theme::colors().surface)
+                            .stroke(egui::Stroke::new(1.0, theme::colors().border))
                             .corner_radius(egui::CornerRadius::same(8))
                             .inner_margin(egui::Margin::same(6))
                             .show(ui, |ui| {
@@ -3662,7 +3713,7 @@ impl App {
                                                 egui::Label::new(
                                                     egui::RichText::new(&hit.title)
                                                         .font(theme::proportional(12.5))
-                                                        .color(theme::TEXT),
+                                                        .color(theme::colors().text),
                                                 )
                                                 .wrap(),
                                             );
@@ -3673,7 +3724,7 @@ impl App {
                                                         92,
                                                     ))
                                                     .font(theme::proportional(10.0))
-                                                    .color(theme::MUTED),
+                                                    .color(theme::colors().muted),
                                                 )
                                                 .wrap(),
                                             );
@@ -3690,13 +3741,18 @@ impl App {
                                                     hit.slug
                                                 ),
                                                 9.0,
-                                                theme::FAINT,
+                                                theme::colors().faint,
                                             );
                                         });
                                         let added =
                                             form.selected.iter().any(|(slug, _)| slug == &hit.slug);
                                         if added {
-                                            theme::label(ui, "Добавлено", 9.5, theme::GREEN);
+                                            theme::label(
+                                                ui,
+                                                "Добавлено",
+                                                9.5,
+                                                theme::colors().green,
+                                            );
                                         } else if ui.small_button("Добавить").clicked() {
                                             add = Some(index);
                                         }
@@ -3715,8 +3771,8 @@ impl App {
                         let mut remove_selected = None;
                         for (index, (slug, title)) in form.selected.iter().enumerate() {
                             ui.horizontal(|ui| {
-                                theme::label(ui, title, 11.5, theme::TEXT);
-                                theme::label(ui, slug, 9.5, theme::FAINT);
+                                theme::label(ui, title, 11.5, theme::colors().text);
+                                theme::label(ui, slug, 9.5, theme::colors().faint);
                                 if ui.small_button("Убрать").clicked() {
                                     remove_selected = Some(index);
                                 }
@@ -3727,10 +3783,22 @@ impl App {
                         }
                     }
                 }
+                });
+                }
                 can_submit.set(
                     !form.busy
                         && !form.name.trim().is_empty()
-                        && (editing || !form.minecraft.trim().is_empty())
+                        && (editing
+                            || !form.minecraft.trim().is_empty()
+                                && form.loader.is_none_or(|k| {
+                                    k == LoaderKind::OptiFine
+                                        || matches!(
+                                            self.loader_cache
+                                                .get(&form.minecraft)
+                                                .and_then(|c| c.get(&k)),
+                                            Some(Ok(Some(_)))
+                                        )
+                                }))
                         && (form.loader != Some(LoaderKind::OptiFine)
                             || form.loader_version.is_some()),
                 );
@@ -3747,9 +3815,9 @@ impl App {
                                 } else {
                                     "Создать профиль"
                                 })
-                                .color(theme::ACCENT_INK),
+                                .color(theme::colors().accent_ink),
                             )
-                            .fill(theme::ACCENT),
+                            .fill(theme::colors().accent),
                         )
                         .clicked()
                     {
@@ -3765,28 +3833,53 @@ impl App {
             },
         );
 
-        if let Some(installer) = cached_optifine.clone() {
-            if let Err(error) = apply_optifine(&mut form, &installer) {
-                form.search_error = Some(error);
-            }
-            self.dialog = Dialog::Profile(form);
-            return;
-        }
-
-        if choose_optifine {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("OptiFine installer", &["jar"])
-                .set_title("Выберите официальный OptiFine installer")
-                .pick_file()
-            {
-                match okruga_core::loader::optifine::cache(&self.launcher.game_dir(), &path) {
-                    Ok(installer) => {
-                        if let Err(error) = apply_optifine(&mut form, &installer) {
-                            form.search_error = Some(error);
-                        }
-                    }
-                    Err(error) => form.search_error = Some(format!("{error:#}")),
+        if choose_optifine || cached_optifine.is_some() {
+            use okruga_core::loader::optifine;
+            let file = if choose_optifine {
+                rfd::FileDialog::new()
+                    .add_filter("OptiFine", &["jar"])
+                    .set_title("Выберите официальный установщик OptiFine")
+                    .pick_file()
+            } else {
+                None
+            };
+            let apply = || -> Result<(), String> {
+                let installer = if let Some(path) = &file {
+                    optifine::inspect(path).map_err(|e| format!("{e:#}"))?
+                } else if let Some(i) = cached_optifine {
+                    i
+                } else {
+                    return Ok(());
+                };
+                let row = self.opti.iter().flatten().find(|b| {
+                    b.mc == installer.minecraft && b.edition == installer.edition_release
+                });
+                if self.opti.is_some() && row.is_none() {
+                    return Err("Этого выпуска нет в каталоге OptiFine".into());
                 }
+                let forge = form.loader == Some(LoaderKind::Forge);
+                let pin = row.and_then(|b| b.forge.clone());
+                if forge && (pin.is_none() || editing && pin != form.loader_version) {
+                    return Err("Совместимость с этой версией Forge не подтверждена".into());
+                }
+                if form.minecraft != installer.minecraft {
+                    return Err(format!(
+                        "Этот файл для Minecraft {}. Нужен файл для {}.",
+                        installer.minecraft, form.minecraft
+                    ));
+                }
+                if let Some(path) = file {
+                    optifine::cache(&self.launcher.game_dir(), &path)
+                        .map_err(|e| format!("{e:#}"))?;
+                }
+                apply_optifine(&mut form, &installer)?;
+                if forge {
+                    form.loader_version = pin;
+                }
+                Ok(())
+            };
+            if let Err(e) = apply() {
+                form.search_error = Some(e);
             }
             self.dialog = Dialog::Profile(form);
             return;
@@ -3910,20 +4003,20 @@ impl App {
                                 format_count(downloads, "загрузка", "загрузки", "загрузок"),
                             ),
                             11.0,
-                            theme::MUTED,
+                            theme::colors().muted,
                         );
                         ui.horizontal_wrapped(|ui| {
                             for category in categories.iter().take(6) {
-                                tag_badge(ui, &category_label(category), theme::ACCENT);
+                                tag_badge(ui, &category_label(category), theme::colors().accent);
                             }
                             if let Some(license) = &license {
-                                tag_badge(ui, license, theme::FAINT);
+                                tag_badge(ui, license, theme::colors().faint);
                             }
                         });
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if installed_here {
-                            tag_badge(ui, "В профиле", theme::GREEN);
+                            tag_badge(ui, "В профиле", theme::colors().green);
                         } else if theme::primary_button_sized(
                             ui,
                             "Установить",
@@ -3942,12 +4035,17 @@ impl App {
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        theme::label(ui, "Загружаем карточку с Modrinth…", 11.5, theme::MUTED);
+                        theme::label(
+                            ui,
+                            "Загружаем карточку с Modrinth…",
+                            11.5,
+                            theme::colors().muted,
+                        );
                     });
                 }
                 if let Some(error) = &error {
                     ui.add_space(8.0);
-                    theme::label(ui, error, 11.0, theme::RED);
+                    theme::label(ui, error, 11.0, theme::colors().red);
                     if theme::secondary_button(ui, "Повторить", true).clicked() {
                         retry = true;
                     }
@@ -3973,7 +4071,7 @@ impl App {
                             ui,
                             &format!("Minecraft {}", tail_versions(&project.game_versions, 5)),
                             10.0,
-                            theme::FAINT,
+                            theme::colors().faint,
                         );
                         for (label, url) in links {
                             if ui.link(label).clicked() {
@@ -4015,12 +4113,12 @@ impl App {
                         theme::divider(ui);
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            theme::label(ui, "ВЕРСИИ", 10.0, theme::FAINT);
+                            theme::label(ui, "ВЕРСИИ", 10.0, theme::colors().faint);
                             theme::label(
                                 ui,
                                 &format!("{} совместимых", versions.len()),
                                 10.0,
-                                theme::FAINT,
+                                theme::colors().faint,
                             );
                         });
                         for version in versions.iter().take(10) {
@@ -4037,7 +4135,7 @@ impl App {
                                         }
                                     ),
                                     11.5,
-                                    theme::TEXT,
+                                    theme::colors().text,
                                 );
                                 tag_badge(
                                     ui,
@@ -4047,16 +4145,16 @@ impl App {
                                         other => other,
                                     },
                                     if matches!(version.version_type.as_str(), "release" | "") {
-                                        theme::GREEN
+                                        theme::colors().green
                                     } else {
-                                        theme::ACCENT
+                                        theme::colors().accent
                                     },
                                 );
                                 theme::label(
                                     ui,
                                     &short_date(&version.date_published),
                                     9.5,
-                                    theme::FAINT,
+                                    theme::colors().faint,
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -4082,7 +4180,7 @@ impl App {
                                     versions.len() - 10
                                 ),
                                 9.5,
-                                theme::FAINT,
+                                theme::colors().faint,
                             );
                         }
                     }
@@ -4090,10 +4188,10 @@ impl App {
                     ui.add_space(12.0);
                     theme::divider(ui);
                     ui.add_space(8.0);
-                    theme::label(ui, "ОПИСАНИЕ", 10.0, theme::FAINT);
+                    theme::label(ui, "ОПИСАНИЕ", 10.0, theme::colors().faint);
                     ui.add_space(2.0);
                     if project.body.trim().is_empty() {
-                        theme::label(ui, &project.description, 11.5, theme::MUTED);
+                        theme::label(ui, &project.description, 11.5, theme::colors().muted);
                     } else {
                         render_markdown(ui, &project.body);
                     }
@@ -4119,7 +4217,7 @@ impl App {
                     }
                     if busy {
                         ui.spinner();
-                        theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::MUTED);
+                        theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::colors().muted);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if theme::secondary_button(ui, "Закрыть", true).clicked() {
@@ -4185,18 +4283,18 @@ impl App {
         }
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(9), theme::SURFACE_2);
+            .rect_filled(rect, egui::CornerRadius::same(9), theme::colors().surface_2);
         ui.painter().rect_stroke(
             rect,
             egui::CornerRadius::same(9),
-            egui::Stroke::new(1.0, theme::BORDER),
+            egui::Stroke::new(1.0, theme::colors().border),
             egui::StrokeKind::Inside,
         );
         theme::icon(
             ui.painter(),
             egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(size.y * 0.42)),
             Icon::Mods,
-            theme::FAINT,
+            theme::colors().faint,
         );
         response
     }
@@ -4214,19 +4312,19 @@ impl App {
                 ui.label(
                     egui::RichText::new(format!("Код выхода: {code}"))
                         .font(theme::proportional(13.0))
-                        .color(theme::RED),
+                        .color(theme::colors().red),
                 );
                 theme::label(
                     ui,
                     "Игра закрылась аварийно. Ниже — последние строки лога.",
                     11.5,
-                    theme::MUTED,
+                    theme::colors().muted,
                 );
-                theme::label(ui, &log.display().to_string(), 9.5, theme::FAINT);
+                theme::label(ui, &log.display().to_string(), 9.5, theme::colors().faint);
                 if !tail.is_empty() {
                     egui::Frame::new()
-                        .fill(egui::Color32::from_rgb(7, 13, 15))
-                        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                        .fill(theme::colors().surface)
+                        .stroke(egui::Stroke::new(1.0, theme::colors().border))
                         .corner_radius(egui::CornerRadius::same(8))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
@@ -4237,7 +4335,7 @@ impl App {
                                         egui::Label::new(
                                             egui::RichText::new(&tail)
                                                 .font(theme::mono(10.0))
-                                                .color(theme::MUTED),
+                                                .color(theme::colors().muted),
                                         )
                                         .wrap(),
                                     );
@@ -4288,22 +4386,19 @@ impl App {
                     instance.config.name
                 ),
                 12.5,
-                theme::TEXT,
+                theme::colors().text,
             );
             theme::label(
                 ui,
                 "Миры и настройки этого профиля тоже исчезнут.",
                 11.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if ui
                     .add(
-                        egui::Button::new(
-                            egui::RichText::new("Удалить").color(egui::Color32::WHITE),
-                        )
-                        .fill(theme::RED),
+                        egui::Button::new(egui::RichText::new("Удалить")).fill(theme::colors().red),
                     )
                     .clicked()
                 {
@@ -4330,13 +4425,11 @@ impl eframe::App for App {
         if ctx.input(|input| input.viewport().close_requested()) {
             self.persist_window_size();
         }
-        let now = now_ms();
-        if self.tab != Tab::Settings && now.saturating_sub(self.last_scan_ms) > 2000 {
-            self.last_scan_ms = now;
-            self.refresh_instances();
-        }
         if let Some(message) = &self.message {
-            if ctx.input(|input| input.time) - message.shown_at > 6.0 {
+            let age = ctx.input(|input| input.time) - message.shown_at;
+            if age < 6.0 {
+                ctx.request_repaint_after(Duration::from_secs_f64(6.0 - age));
+            } else {
                 self.message = None;
             }
         }
@@ -4353,13 +4446,15 @@ impl eframe::App for App {
             }
             self.dialog = Dialog::None;
         }
-        self.handle_hotkeys(ctx);
-        self.sidebar(ctx);
+        if matches!(self.dialog, Dialog::None) {
+            self.handle_hotkeys(ctx);
+        }
+        self.top_bar(ctx);
         self.job_bar(ctx);
         self.content(ctx);
         self.dialogs(ctx);
-        if self.tab == Tab::Home || self.tab == Tab::Mods || self.playing || self.busy {
-            ctx.request_repaint_after(Duration::from_millis(33));
+        if self.busy && !self.playing {
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 }
@@ -4385,8 +4480,8 @@ fn dialog_window_footer(
         .max_height((screen_height - 80.0).max(320.0))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_2)
-                .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                .fill(theme::colors().surface_2)
+                .stroke(egui::Stroke::new(1.0, theme::colors().border))
                 .corner_radius(egui::CornerRadius::same(14))
                 .inner_margin(egui::Margin::same(20)),
         )
@@ -4531,7 +4626,7 @@ fn render_markdown(ui: &mut egui::Ui, body: &str) {
                 egui::Label::new(
                     egui::RichText::new(line)
                         .font(theme::mono(10.0))
-                        .color(theme::MUTED),
+                        .color(theme::colors().muted),
                 )
                 .wrap(),
             );
@@ -4569,12 +4664,12 @@ fn render_markdown(ui: &mut egui::Ui, body: &str) {
             .or_else(|| trimmed.strip_prefix("+ "))
         {
             ui.horizontal_wrapped(|ui| {
-                theme::label(ui, "•", 11.0, theme::ACCENT);
+                theme::label(ui, "•", 11.0, theme::colors().accent);
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(strip_inline(rest))
                             .font(theme::proportional(11.5))
-                            .color(theme::MUTED),
+                            .color(theme::colors().muted),
                     )
                     .wrap(),
                 );
@@ -4586,7 +4681,7 @@ fn render_markdown(ui: &mut egui::Ui, body: &str) {
                 egui::Label::new(
                     egui::RichText::new(strip_inline(rest.trim()))
                         .font(theme::proportional(11.0))
-                        .color(theme::FAINT)
+                        .color(theme::colors().faint)
                         .italics(),
                 )
                 .wrap(),
@@ -4597,7 +4692,7 @@ fn render_markdown(ui: &mut egui::Ui, body: &str) {
             egui::Label::new(
                 egui::RichText::new(strip_inline(trimmed))
                     .font(theme::proportional(11.5))
-                    .color(theme::MUTED),
+                    .color(theme::colors().muted),
             )
             .wrap(),
         );
@@ -4611,7 +4706,7 @@ fn render_markdown(ui: &mut egui::Ui, body: &str) {
                 body.chars().count()
             ),
             9.5,
-            theme::FAINT,
+            theme::colors().faint,
         );
     }
 }

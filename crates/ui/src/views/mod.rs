@@ -4,12 +4,13 @@ mod builds;
 mod home;
 mod mods;
 mod profiles;
+mod scene;
 mod settings;
 
 pub use builds::builds;
 pub use home::home;
 pub use mods::mods;
-pub use profiles::profiles;
+pub use profiles::{profiles, ProfileSection};
 pub use settings::settings;
 
 use crate::app::Message;
@@ -19,9 +20,9 @@ use eframe::egui::{self, Ui};
 /// Показывает тост. Возвращает `true`, если пользователь закрыл его.
 pub fn toast(ui: &mut Ui, message: &Message) -> bool {
     let color = if message.error {
-        theme::RED
+        theme::colors().red
     } else {
-        theme::GREEN
+        theme::colors().green
     };
     let mut closed = false;
     egui::Area::new(egui::Id::new("toast"))
@@ -29,8 +30,8 @@ pub fn toast(ui: &mut Ui, message: &Message) -> bool {
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
             egui::Frame::new()
-                .fill(theme::SURFACE_2)
-                .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                .fill(theme::colors().surface_2)
+                .stroke(egui::Stroke::new(1.0, theme::colors().border))
                 .corner_radius(egui::CornerRadius::same(10))
                 .inner_margin(egui::Margin::symmetric(14, 10))
                 .shadow(egui::epaint::Shadow {
@@ -48,7 +49,7 @@ pub fn toast(ui: &mut Ui, message: &Message) -> bool {
                         ui.label(
                             egui::RichText::new(&message.text)
                                 .font(theme::proportional(12.0))
-                                .color(theme::TEXT),
+                                .color(theme::colors().text),
                         );
                         if ui.small_button("×").clicked() {
                             closed = true;

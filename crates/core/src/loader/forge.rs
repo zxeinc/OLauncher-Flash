@@ -34,7 +34,7 @@ async fn latest_forge(http: &Http, minecraft: &str) -> Result<String> {
             return Ok(version.to_string());
         }
     }
-    bail!("у Forge нет версии для Minecraft {minecraft}")
+    Err(super::Unavailable(LoaderKind::Forge).into())
 }
 
 async fn latest_neoforge(http: &Http, minecraft: &str) -> Result<String> {
@@ -50,6 +50,7 @@ async fn latest_neoforge(http: &Http, minecraft: &str) -> Result<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .collect::<Vec<_>>();
+    anyhow::ensure!(!versions.is_empty(), "Пустой каталог NeoForge");
     let prefix = neoforge_prefix(minecraft);
     let mut matches: Vec<&str> = versions
         .into_iter()
@@ -59,21 +60,27 @@ async fn latest_neoforge(http: &Http, minecraft: &str) -> Result<String> {
     matches
         .pop()
         .map(str::to_string)
-        .with_context(|| format!("у NeoForge нет версии для Minecraft {minecraft}"))
+        .context(super::Unavailable(LoaderKind::NeoForge))
 }
 
 fn neoforge_prefix(minecraft: &str) -> String {
     if minecraft == "1.20.1" {
         return "47.1.".to_string();
     }
-    let stripped = minecraft.strip_prefix("1.").unwrap_or(minecraft);
+    let Some(stripped) = minecraft.strip_prefix("1.") else {
+        return if minecraft.split('.').count() == 2 {
+            format!("{minecraft}.0.")
+        } else {
+            format!("{minecraft}.")
+        };
+    };
     let mut parts = stripped.split('.');
     let major = parts.next().unwrap_or(stripped);
     let minor = parts.next().unwrap_or("0");
     format!("{major}.{minor}.")
 }
 
-fn version_cmp(left: &str, right: &str) -> std::cmp::Ordering {
+pub(super) fn version_cmp(left: &str, right: &str) -> std::cmp::Ordering {
     let parse = |value: &str| {
         value
             .split(|c: char| !c.is_ascii_digit())
@@ -275,6 +282,8 @@ mod tests {
 
     #[test]
     fn neoforge_prefix_matches_minor() {
+        assert_eq!(neoforge_prefix("26.1"), "26.1.0.");
+        assert_eq!(neoforge_prefix("26.1.2"), "26.1.2.");
         assert_eq!(neoforge_prefix("1.21.1"), "21.1.");
         assert_eq!(neoforge_prefix("1.21"), "21.0.");
         assert_eq!(neoforge_prefix("1.20.1"), "47.1.");

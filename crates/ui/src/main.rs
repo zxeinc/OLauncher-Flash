@@ -67,7 +67,7 @@ fn main() -> eframe::Result<()> {
         ])
         .with_min_inner_size([980.0, 600.0])
         .with_position([80.0, 50.0])
-        .with_title("Округа");
+        .with_title("OLauncher Flash");
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
     }
@@ -77,7 +77,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Округа",
+        "OLauncher Flash",
         options,
         Box::new(move |cc| {
             let mut app = App::with_options(
@@ -134,7 +134,7 @@ impl Args {
     fn parse() -> Self {
         let mut args = Self {
             dir: None,
-            tab: Tab::Home,
+            tab: Tab::Profiles,
             settings_tab: SettingsTab::General,
             play: false,
             accounts: false,
@@ -156,6 +156,7 @@ impl Args {
                 "--crash-demo" => args.crash_demo = true,
                 "--settings-tab" => {
                     args.settings_tab = match iterator.next().as_deref() {
+                        Some("appearance") => SettingsTab::Appearance,
                         Some("paths") => SettingsTab::Paths,
                         Some("accounts") => SettingsTab::Accounts,
                         Some("logs") => SettingsTab::Logs,
@@ -165,6 +166,7 @@ impl Args {
                 }
                 "--tab" => {
                     args.tab = match iterator.next().as_deref() {
+                        Some("home") | Some("versions") => Tab::Home,
                         Some("profiles") => Tab::Profiles,
                         Some("mods") => Tab::Mods,
                         Some("builds") | Some("json") => Tab::Builds,

@@ -6,16 +6,16 @@ use okruga_core::modrinth::SearchHit;
 
 pub fn mods(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
-        theme::title(ui, "Моды", 29.0);
+        theme::title(ui, "Каталог модов", 29.0);
         ui.add_space(8.0);
         theme::label(
             ui,
             "Магазин Modrinth: поиск, фильтры, карточки и установка в один клик",
             11.0,
-            theme::MUTED,
+            theme::colors().muted,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if theme::secondary_button(ui, "К профилям", true).clicked() {
+            if theme::secondary_button(ui, "В библиотеку", true).clicked() {
                 app.set_tab(ui.ctx(), Tab::Profiles);
             }
         });
@@ -35,7 +35,7 @@ pub fn mods(app: &mut App, ui: &mut Ui) {
                 ui,
                 "Моды можно ставить только в профиль с Fabric, Quilt, Forge или NeoForge.",
                 12.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
             ui.add_space(8.0);
             if theme::primary_button_sized(
@@ -71,7 +71,7 @@ pub fn mods(app: &mut App, ui: &mut Ui) {
     let target = app.mods_target();
 
     ui.horizontal(|ui| {
-        theme::label(ui, "Профиль:", 11.5, theme::MUTED);
+        theme::label(ui, "Профиль:", 11.5, theme::colors().muted);
         let mut changed = false;
         egui::ComboBox::from_id_salt("mods-target")
             .selected_text(current_name)
@@ -110,7 +110,7 @@ pub fn mods(app: &mut App, ui: &mut Ui) {
                     }
                 ),
                 10.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
         }
         if changed {
@@ -132,7 +132,7 @@ pub fn mods(app: &mut App, ui: &mut Ui) {
                     ui,
                     &format!("{} мод(ов)", target.config.mods.len()),
                     10.5,
-                    theme::FAINT,
+                    theme::colors().faint,
                 );
             }
         } else if app.mods_total > 0 {
@@ -140,7 +140,7 @@ pub fn mods(app: &mut App, ui: &mut Ui) {
                 ui,
                 &format!("{} модов в каталоге", app.mods_total),
                 10.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
         }
     });
@@ -157,8 +157,8 @@ fn store(app: &mut App, ui: &mut Ui) {
     app.ensure_mods_store(ui.ctx());
 
     let frame = egui::Frame::new()
-        .fill(theme::SURFACE)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::colors().surface)
+        .stroke(egui::Stroke::new(1.0, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(14, 12));
     let outer_width = app.content_width(ui.ctx());
@@ -273,16 +273,16 @@ fn store(app: &mut App, ui: &mut Ui) {
         if app.mods_loading {
             ui.horizontal(|ui| {
                 ui.spinner();
-                theme::label(ui, "Ищем на Modrinth…", 10.5, theme::MUTED);
+                theme::label(ui, "Ищем на Modrinth…", 10.5, theme::colors().muted);
             });
         } else if app.mods_busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::MUTED);
+                theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::colors().muted);
             });
         } else if let Some(error) = &app.mods_error {
             ui.horizontal(|ui| {
-                theme::label(ui, error, 10.5, theme::RED);
+                theme::label(ui, error, 10.5, theme::colors().red);
             });
         }
     });
@@ -310,7 +310,7 @@ fn store(app: &mut App, ui: &mut Ui) {
                 ui,
                 "Попробуйте другой запрос, снимите фильтр категории или измените сортировку.",
                 11.5,
-                theme::MUTED,
+                theme::colors().muted,
             );
         });
         return;
@@ -369,11 +369,16 @@ fn store(app: &mut App, ui: &mut Ui) {
                 }
                 if app.mods_loading_more {
                     ui.spinner();
-                    theme::label(ui, "Загружаем следующую страницу…", 10.5, theme::MUTED);
+                    theme::label(
+                        ui,
+                        "Загружаем следующую страницу…",
+                        10.5,
+                        theme::colors().muted,
+                    );
                 }
             });
         } else if !hits.is_empty() {
-            theme::label(ui, "Это все совпадения", 10.0, theme::FAINT);
+            theme::label(ui, "Это все совпадения", 10.0, theme::colors().faint);
         }
     });
     app.mods_reset_scroll = false;
@@ -398,16 +403,16 @@ fn store_card(
 
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 256.0), egui::Sense::click());
     let painter = ui.painter();
-    painter.rect_filled(rect, egui::CornerRadius::same(12), theme::SURFACE);
+    painter.rect_filled(rect, egui::CornerRadius::same(12), theme::colors().surface);
     painter.rect_stroke(
         rect,
         egui::CornerRadius::same(12),
         egui::Stroke::new(
             1.0,
             if response.hovered() {
-                theme::ACCENT_DIM
+                theme::colors().accent_dim
             } else {
-                theme::BORDER
+                theme::colors().border
             },
         ),
         egui::StrokeKind::Inside,
@@ -425,7 +430,7 @@ fn store_card(
             .color
             .map(|color| {
                 theme::lerp(
-                    theme::SURFACE_2,
+                    theme::colors().surface_2,
                     egui::Color32::from_rgb(
                         ((color >> 16) & 0xFF) as u8,
                         ((color >> 8) & 0xFF) as u8,
@@ -434,13 +439,13 @@ fn store_card(
                     0.18,
                 )
             })
-            .unwrap_or(theme::SURFACE_2);
+            .unwrap_or(theme::colors().surface_2);
         ui.painter()
             .rect_filled(cover_rect, egui::CornerRadius::same(8), fill);
         ui.painter().rect_stroke(
             cover_rect,
             egui::CornerRadius::same(8),
-            egui::Stroke::new(1.0, theme::BORDER),
+            egui::Stroke::new(1.0, theme::colors().border),
             egui::StrokeKind::Inside,
         );
         let texture = hit.icon_url.as_ref().and_then(|url| {
@@ -466,7 +471,7 @@ fn store_card(
                 ui.painter(),
                 egui::Rect::from_center_size(cover_rect.center(), egui::Vec2::splat(40.0)),
                 Icon::Mods,
-                theme::FAINT,
+                theme::colors().faint,
             );
         }
     }
@@ -491,7 +496,7 @@ fn store_card(
                 egui::Label::new(
                     egui::RichText::new(&hit.title)
                         .font(theme::proportional(12.5))
-                        .color(theme::TEXT),
+                        .color(theme::colors().text),
                 )
                 .truncate(),
             );
@@ -507,7 +512,7 @@ fn store_card(
                         crate::app::format_count(hit.downloads, "загрузка", "загрузки", "загрузок")
                     ))
                     .font(theme::proportional(9.0))
-                    .color(theme::FAINT),
+                    .color(theme::colors().faint),
                 )
                 .truncate(),
             );
@@ -517,7 +522,7 @@ fn store_card(
         egui::Label::new(
             egui::RichText::new(shorten(&hit.description, 90))
                 .font(theme::proportional(10.0))
-                .color(theme::MUTED),
+                .color(theme::colors().muted),
         )
         .truncate(),
     );
@@ -530,10 +535,10 @@ fn store_card(
             })
             .take(2)
         {
-            tag_badge(ui, &category_label(category), theme::ACCENT);
+            tag_badge(ui, &category_label(category), theme::colors().accent);
         }
         if installed {
-            tag_badge(ui, "В профиле", theme::GREEN);
+            tag_badge(ui, "В профиле", theme::colors().green);
         }
     });
     // Кнопки прижимаем к низу карточки.
@@ -551,7 +556,7 @@ fn store_card(
         .add(egui::Button::new(
             egui::RichText::new("Подробнее")
                 .font(theme::proportional(10.5))
-                .color(theme::MUTED),
+                .color(theme::colors().muted),
         ))
         .clicked()
     {
@@ -559,16 +564,16 @@ fn store_card(
     }
     buttons.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if installed {
-            tag_badge(ui, "Установлен", theme::FAINT);
+            tag_badge(ui, "Установлен", theme::colors().faint);
         } else if ui
             .add_enabled(
                 !busy,
                 egui::Button::new(
                     egui::RichText::new("Добавить")
                         .font(theme::proportional(11.5))
-                        .color(theme::ACCENT_INK),
+                        .color(theme::colors().accent_ink),
                 )
-                .fill(theme::ACCENT)
+                .fill(theme::colors().accent)
                 .min_size(egui::vec2(104.0, 28.0)),
             )
             .clicked()
@@ -588,7 +593,11 @@ fn store_card(
     action
 }
 
-fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::Instance>) {
+pub(super) fn installed(
+    app: &mut App,
+    ui: &mut Ui,
+    target: Option<okruga_core::instance::Instance>,
+) {
     let Some(target) = target else {
         return;
     };
@@ -617,7 +626,7 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
                 ui,
                 &format!("{} · {}", target.config.minecraft, target.config.name),
                 10.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::secondary_button(ui, "Открыть папку модов", true).clicked()
@@ -631,14 +640,14 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
                 ui,
                 "Пока нет модов. Откройте «Магазин» и добавьте первый мод.",
                 11.5,
-                theme::MUTED,
+                theme::colors().muted,
             );
             return;
         }
         if app.mods_busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::MUTED);
+                theme::label(ui, "Ставим мод и зависимости…", 10.5, theme::colors().muted);
             });
         }
         let height = (ui.available_height() - 40.0).max(220.0);
@@ -649,8 +658,8 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
             .show(ui, |ui| {
                 for (index, entry) in target.config.mods.iter().enumerate() {
                     egui::Frame::new()
-                        .fill(theme::SURFACE_2)
-                        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                        .fill(theme::colors().surface_2)
+                        .stroke(egui::Stroke::new(1.0, theme::colors().border))
                         .corner_radius(egui::CornerRadius::same(9))
                         .inner_margin(egui::Margin::same(9))
                         .show(ui, |ui| {
@@ -668,9 +677,9 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
                                         &entry.name,
                                         12.5,
                                         if entry.enabled {
-                                            theme::TEXT
+                                            theme::colors().text
                                         } else {
-                                            theme::FAINT
+                                            theme::colors().faint
                                         },
                                     );
                                     theme::label(
@@ -681,14 +690,14 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
                                             shorten(&entry.version_id, 24)
                                         ),
                                         9.5,
-                                        theme::FAINT,
+                                        theme::colors().faint,
                                     );
                                     if !present {
                                         theme::label(
                                             ui,
                                             "файл отсутствует — нажмите «Установить изменения»",
                                             9.0,
-                                            theme::RED,
+                                            theme::colors().red,
                                         );
                                     }
                                 });
@@ -728,7 +737,7 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
                 ui,
                 "После добавления, удаления или отключения модов профиль нужно установить заново.",
                 9.5,
-                theme::FAINT,
+                theme::colors().faint,
             );
         });
     });
@@ -756,9 +765,9 @@ fn installed(app: &mut App, ui: &mut Ui, target: Option<okruga_core::instance::I
 fn uv_switch(ui: &mut Ui, enabled: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(30.0, 17.0), egui::Sense::hover());
     let fill = if enabled {
-        theme::ACCENT
+        theme::colors().accent
     } else {
-        theme::SURFACE_3
+        theme::colors().surface_3
     };
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::same(9), fill);
@@ -771,9 +780,9 @@ fn uv_switch(ui: &mut Ui, enabled: bool) {
         egui::Pos2::new(knob_x, rect.center().y),
         6.0,
         if enabled {
-            theme::ACCENT_INK
+            theme::colors().accent_ink
         } else {
-            theme::FAINT
+            theme::colors().faint
         },
     );
 }
@@ -782,12 +791,12 @@ fn mod_cover(ui: &mut Ui, app: &mut App, url: &str, rect: egui::Rect) {
     app.request_mod_image(ui.ctx(), url);
     let Some(texture) = app.mod_icon_cache.get(url) else {
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(8), theme::SURFACE_2);
+            .rect_filled(rect, egui::CornerRadius::same(8), theme::colors().surface_2);
         theme::icon(
             ui.painter(),
             egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(36.0)),
             Icon::Mods,
-            theme::FAINT,
+            theme::colors().faint,
         );
         return;
     };

@@ -478,7 +478,8 @@ impl Launcher {
                      NeoForge ломает OptiFineTransformationService (union path)"
                 );
             }
-            let installer = crate::loader::optifine::find_cached(&self.game_dir(), edition)?;
+            let installer =
+                crate::loader::optifine::find_cached(&self.game_dir(), &spec.minecraft, edition)?;
             crate::loader::optifine::ensure_matches(&installer, &spec.minecraft)?;
             crate::loader::optifine::validate_forge_mod(&installer)?;
         }

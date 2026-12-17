@@ -8,12 +8,12 @@ use okruga_core::manifest::LoaderKind;
 pub fn home(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            theme::title(ui, "Главная", 29.0);
+            theme::title(ui, "Версии Minecraft", 29.0);
             theme::label(
                 ui,
                 "Версии Minecraft, загрузчики и запуск игры",
                 12.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -23,7 +23,7 @@ pub fn home(app: &mut App, ui: &mut Ui) {
                 app.load_releases(ui.ctx(), true);
             }
             if let Some(release) = &app.selected_mc {
-                theme::label(ui, release, 12.0, theme::FAINT);
+                theme::label(ui, release, 12.0, theme::colors().faint);
             }
         });
     });
@@ -39,7 +39,7 @@ pub fn home(app: &mut App, ui: &mut Ui) {
         let error = error.clone();
         theme::surface().show(ui, |ui| {
             theme::title(ui, "Не удалось получить список версий", 20.0);
-            theme::label(ui, &error, 12.0, theme::RED);
+            theme::label(ui, &error, 12.0, theme::colors().red);
             ui.add_space(6.0);
             if theme::secondary_button(ui, "Повторить", true).clicked() {
                 app.load_releases(ui.ctx(), true);
@@ -51,7 +51,12 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     if app.releases.is_empty() {
         ui.horizontal(|ui| {
             ui.spinner();
-            theme::label(ui, "Загружаем версии Minecraft…", 12.0, theme::MUTED);
+            theme::label(
+                ui,
+                "Загружаем версии Minecraft…",
+                12.0,
+                theme::colors().muted,
+            );
         });
         return;
     }
@@ -87,7 +92,7 @@ fn last_played_card(app: &mut App, ui: &mut Ui, last: &okruga_core::instance::In
                     ),
                     None => "ПОСЛЕДНИЙ ЗАПУСК".to_string(),
                 };
-                theme::label(ui, &header, 10.0, theme::FAINT);
+                theme::label(ui, &header, 10.0, theme::colors().faint);
                 ui.horizontal(|ui| {
                     let name = if last.config.name.chars().count() > 36 {
                         format!("{}…", last.config.name.chars().take(35).collect::<String>())
@@ -102,7 +107,7 @@ fn last_played_card(app: &mut App, ui: &mut Ui, last: &okruga_core::instance::In
                         InstanceKind::Quick => "быстрая версия",
                         InstanceKind::Managed => "профиль",
                     };
-                    theme::label(ui, kind, 10.0, theme::FAINT);
+                    theme::label(ui, kind, 10.0, theme::colors().faint);
                 });
                 let loader = last
                     .config
@@ -119,7 +124,7 @@ fn last_played_card(app: &mut App, ui: &mut Ui, last: &okruga_core::instance::In
                     ui,
                     &format!("Minecraft {} · {}{}", last.config.minecraft, loader, mods),
                     11.5,
-                    theme::MUTED,
+                    theme::colors().muted,
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -153,14 +158,14 @@ fn format_ago(seconds: u64) -> String {
 
 fn version_list(app: &mut App, ui: &mut Ui) {
     egui::Frame::new()
-        .fill(theme::SURFACE)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::colors().surface)
+        .stroke(egui::Stroke::new(1.0, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(9))
         .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                theme::icon(ui.painter(), rect, Icon::Search, theme::MUTED);
+                theme::icon(ui.painter(), rect, Icon::Search, theme::colors().muted);
                 ui.add(
                     egui::TextEdit::singleline(&mut app.search)
                         .frame(false)
@@ -176,7 +181,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
             ui,
             &format!("{} релизов", app.releases.len()),
             11.0,
-            theme::FAINT,
+            theme::colors().faint,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::chip(ui, "Только установленные", app.installed_only, true).clicked()
@@ -209,8 +214,8 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         .collect();
 
     egui::Frame::new()
-        .fill(theme::SURFACE)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::colors().surface)
+        .stroke(egui::Stroke::new(1.0, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {
@@ -221,7 +226,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
                 .show(ui, |ui| {
                     if filtered.is_empty() {
                         ui.add_space(24.0);
-                        theme::label(ui, "Ничего не найдено", 12.0, theme::MUTED);
+                        theme::label(ui, "Ничего не найдено", 12.0, theme::colors().muted);
                         ui.add_space(24.0);
                         return;
                     }
@@ -244,9 +249,9 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         0.10,
     );
     let background = if selected {
-        egui::Color32::from_rgba_unmultiplied(214, 164, 76, 20)
+        theme::colors().accent_dim
     } else if hover > 0.01 {
-        theme::SURFACE_2
+        theme::colors().surface_2
     } else {
         egui::Color32::TRANSPARENT
     };
@@ -259,7 +264,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
                 Vec2::new(2.0, 24.0),
             ),
             egui::CornerRadius::same(2),
-            theme::ACCENT,
+            theme::colors().accent,
         );
     }
     painter.text(
@@ -267,14 +272,14 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         egui::Align2::LEFT_CENTER,
         id,
         theme::mono(14.0),
-        theme::TEXT,
+        theme::colors().text,
     );
     painter.text(
         egui::Pos2::new(rect.left() + 14.0, rect.center().y + 11.0),
         egui::Align2::LEFT_CENTER,
         "релиз",
         theme::proportional(10.0),
-        theme::MUTED,
+        theme::colors().muted,
     );
 
     let installed: Vec<&str> = [
@@ -296,7 +301,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
             egui::Align2::CENTER_CENTER,
             *tag,
             theme::mono(9.5),
-            theme::ACCENT,
+            theme::colors().accent,
         );
         x -= 14.0;
     }
@@ -309,9 +314,9 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         chevron,
         Icon::Chevron,
         if response.hovered() {
-            theme::ACCENT
+            theme::colors().accent
         } else {
-            theme::FAINT
+            theme::colors().faint
         },
     );
     if response.hovered() {
@@ -323,7 +328,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
 fn details(app: &mut App, ui: &mut Ui) {
     let Some(minecraft) = app.selected_mc.clone() else {
         theme::surface().show(ui, |ui| {
-            theme::label(ui, "Выберите версию слева", 12.0, theme::MUTED);
+            theme::label(ui, "Выберите версию слева", 12.0, theme::colors().muted);
         });
         return;
     };
@@ -346,72 +351,24 @@ fn details(app: &mut App, ui: &mut Ui) {
 
     theme::surface().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        theme::label(ui, "ВЫБРАННАЯ ВЕРСИЯ", 10.0, theme::FAINT);
+        theme::label(ui, "ВЫБРАННАЯ ВЕРСИЯ", 10.0, theme::colors().faint);
         ui.label(
             egui::RichText::new(&minecraft)
                 .font(theme::display(32.0))
-                .color(theme::TEXT),
+                .color(theme::colors().text),
         );
-        theme::label(ui, "Minecraft Java Edition", 11.0, theme::MUTED);
+        theme::label(ui, "Minecraft Java Edition", 11.0, theme::colors().muted);
         ui.add_space(10.0);
         theme::divider(ui);
         ui.add_space(10.0);
 
-        theme::label(ui, "Загрузчик", 11.0, theme::MUTED);
-        ui.horizontal_wrapped(|ui| {
-            if theme::chip(ui, "Vanilla", app.selected_loader.is_none(), true).clicked() {
-                app.selected_loader = None;
-            }
-            let fabric = app.loader_version(LoaderKind::Fabric).map(str::to_string);
-            let quilt = app.loader_version(LoaderKind::Quilt).map(str::to_string);
-            let forge = app.loader_version(LoaderKind::Forge).map(str::to_string);
-            let neoforge = app.loader_version(LoaderKind::NeoForge).map(str::to_string);
-            if theme::chip(
-                ui,
-                "Fabric",
-                app.selected_loader == Some(LoaderKind::Fabric),
-                fabric.is_some(),
-            )
-            .clicked()
-            {
-                app.selected_loader = Some(LoaderKind::Fabric);
-            }
-            if theme::chip(
-                ui,
-                "Quilt",
-                app.selected_loader == Some(LoaderKind::Quilt),
-                quilt.is_some(),
-            )
-            .clicked()
-            {
-                app.selected_loader = Some(LoaderKind::Quilt);
-            }
-            if theme::chip(
-                ui,
-                "Forge",
-                app.selected_loader == Some(LoaderKind::Forge),
-                forge.is_some(),
-            )
-            .clicked()
-            {
-                app.selected_loader = Some(LoaderKind::Forge);
-            }
-            if theme::chip(
-                ui,
-                "NeoForge",
-                app.selected_loader == Some(LoaderKind::NeoForge),
-                neoforge.is_some(),
-            )
-            .clicked()
-            {
-                app.selected_loader = Some(LoaderKind::NeoForge);
-            }
-        });
-        if app.loader_loading && app.loader_version(LoaderKind::Fabric).is_none() {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                theme::label(ui, "Проверяем загрузчики…", 10.5, theme::FAINT);
-            });
+        theme::label(ui, "Загрузчик", 11.0, theme::colors().muted);
+        let mut selected = app.selected_loader;
+        app.loader_picker(ui, &minecraft, &mut selected);
+        if selected != app.selected_loader {
+            app.selected_loader = selected;
+            ui.ctx().request_repaint();
+            return;
         }
         if let Some(kind) = app.selected_loader {
             if let Some(version) = app.loader_version(kind) {
@@ -419,7 +376,7 @@ fn details(app: &mut App, ui: &mut Ui) {
                     ui,
                     &format!("Версия загрузчика: {version}"),
                     10.5,
-                    theme::FAINT,
+                    theme::colors().faint,
                 );
             }
         }
@@ -430,7 +387,11 @@ fn details(app: &mut App, ui: &mut Ui) {
             ui.painter().circle_filled(
                 dot.center(),
                 3.0,
-                if ready { theme::GREEN } else { theme::FAINT },
+                if ready {
+                    theme::colors().green
+                } else {
+                    theme::colors().faint
+                },
             );
             theme::label(
                 ui,
@@ -440,7 +401,7 @@ fn details(app: &mut App, ui: &mut Ui) {
                     "Не скачана"
                 },
                 11.0,
-                theme::MUTED,
+                theme::colors().muted,
             );
             ui.add_space(6.0);
             theme::label(
@@ -454,9 +415,9 @@ fn details(app: &mut App, ui: &mut Ui) {
                 },
                 10.0,
                 if target_main {
-                    theme::GREEN
+                    theme::colors().green
                 } else {
-                    theme::FAINT
+                    theme::colors().faint
                 },
             );
         });
@@ -521,7 +482,7 @@ fn details(app: &mut App, ui: &mut Ui) {
                     ui,
                     &format!("Основной профиль: {}", main.dir.display()),
                     9.5,
-                    theme::FAINT,
+                    theme::colors().faint,
                 );
             }
         }
@@ -537,16 +498,16 @@ fn icon_button(ui: &mut Ui, id: &str, icon: Icon, tooltip: &str) -> bool {
     );
     if hover > 0.01 {
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(8), theme::SURFACE_2);
+            .rect_filled(rect, egui::CornerRadius::same(8), theme::colors().surface_2);
     }
     theme::icon(
         ui.painter(),
         rect.shrink(8.0),
         icon,
         if response.hovered() {
-            theme::TEXT
+            theme::colors().text
         } else {
-            theme::MUTED
+            theme::colors().muted
         },
     );
     if response.hovered() {

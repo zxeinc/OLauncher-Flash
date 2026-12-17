@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLauncher Flash — варианты интерфейса</title>
+<style>
+@font-face { font-family: Golos; src: url("../crates/ui/assets/fonts/GolosText.ttf"); }
+@font-face { font-family: JetBrains; src: url("../crates/ui/assets/fonts/JetBrainsMono.ttf"); }
+:root { color-scheme: dark; --canvas: #10191d; --panel: #172227; --line: #33434a; --text: #edf2f2; --muted: #a9bac0; --accent: #f0bf74; --ink: #232017; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 16px/1.5 Golos, "Segoe UI", sans-serif; }
+main { max-width: 1056px; margin: auto; padding: 48px 24px 64px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(24px, 5vw, 36px); }
+h2 { font-size: 24px; }
+h3 { font-size: 18px; }
+p + p { margin-top: 8px; }
+header > p, section > p { margin-top: 8px; }
+header { margin-bottom: 40px; }
+nav, .actions, .status, .detail-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+nav { margin-top: 16px; }
+a { color: var(--accent); text-underline-offset: 4px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+section + section { margin-top: 48px; }
+.muted, .meta, .status { color: var(--muted); }
+.meta, .status, .button, .sidebar, .titlebar { font-size: 14px; }
+.meta { margin-top: 4px; }
+.mono { font-family: JetBrains, Consolas, monospace; }
+.window { margin: 16px 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.titlebar, .status { padding: 12px 16px; }
+.titlebar { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.status { border-top: 1px solid var(--line); justify-content: space-between; }
+.shell { display: grid; grid-template-columns: 152px minmax(0, 1fr); }
+.sidebar { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-right: 1px solid var(--line); background: var(--canvas); }
+.sidebar span { padding: 8px; }
+.sidebar .active, .selected { color: var(--accent); background: #2a281f; }
+.screen { padding: 24px; }
+.screen .actions { margin-top: 16px; }
+.block { margin-top: 24px; }
+.line-list { padding: 0; margin: 8px 0 0; list-style: none; }
+.line-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px; border-top: 1px solid var(--line); }
+.button { display: inline-flex; min-height: 36px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.primary { background: var(--accent); color: var(--ink); font-weight: 700; border-color: var(--accent); }
+.details-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.inspect { padding-left: 16px; border-left: 1px solid var(--line); }
+.detail-tabs { margin: 16px 0; font-size: 14px; }
+.detail-tabs span:first-child { color: var(--accent); }
+.compact { max-width: 560px; }
+.profile-select { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.compact-play { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 12px; }
+.compact-play .primary { justify-content: center; }
+details { border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 0; }
+summary { cursor: pointer; color: var(--accent); width: fit-content; }
+details p, details ol { margin-top: 8px; }
+ol, ul { padding-left: 24px; }
+li + li { margin-top: 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 650px) {
+  main { padding: 24px 16px 48px; }
+  .shell, .details-grid { grid-template-columns: 1fr; }
+  .sidebar { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .inspect { border-left: 0; border-top: 1px solid var(--line); padding: 16px 0 0; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>OLauncher Flash</h1>
+  <p>Три варианта интерфейса универсального лаунчера Minecraft Java Edition.</p>
+  <p class="muted">Макеты показывают расположение элементов на примере одних и тех же профилей. Кнопки внутри макетов иллюстрируют действия.</p>
+  <nav aria-label="Перейти к варианту">
+    <a class="button" href="#play">1. Быстрый запуск</a>
+    <a class="button" href="#library">2. Библиотека профилей</a>
+    <a class="button" href="#compact">3. Компактное окно</a>
+  </nav>
+</header>
+
+<section id="play" aria-labelledby="play-heading">
+  <h2 id="play-heading">1. Быстрый запуск</h2>
+  <p>Лаунчер открывается на выбранном профиле. Два недавних профиля можно выбрать прямо здесь, остальные находятся в библиотеке.</p>
+  <div class="window" aria-label="Макет быстрого запуска">
+    <div class="titlebar"><span>OLauncher Flash</span><span class="muted">Alex · Аккаунт ▾</span></div>
+    <div class="shell">
+      <div class="sidebar"><span class="active">Играть</span><span>Библиотека</span><span>Каталог модов</span><span>Настройки</span></div>
+      <div class="screen">
+        <h3>Выживание</h3>
+        <p class="meta"><span class="mono">Minecraft 1.21.1</span> · Fabric · Готов к запуску</p>
+        <div class="actions"><span class="button primary">Играть</span><span class="button">Сменить профиль ▾</span><span class="button">Открыть профиль</span></div>
+        <div class="block">
+          <strong>Недавние профили</strong>
+          <ul class="line-list"><li>Ваниль <span class="mono muted">1.21.4</span></li><li>Приключения <span class="mono muted">1.21.1 · NeoForge</span></li></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>Подходит для регулярной игры. Для сортировки, редактирования и сравнения профилей нужно перейти в библиотеку.</p>
+  <details><summary>Что увидит пользователь при первой установке</summary><p>На экране «Играть» появятся «Создать профиль» и «Импортировать сборку». Выбранный после установки профиль займёт это же место.</p></details>
+</section>
+
+<section id="library" aria-labelledby="library-heading">
+  <h2 id="library-heading">2. Библиотека профилей</h2>
+  <p>Окно сразу открывает список. Выбор строки меняет правую панель и действие запуска. Сборка после импорта появляется в этом же списке.</p>
+  <div class="window" aria-label="Макет библиотеки профилей">
+    <div class="titlebar"><span>OLauncher Flash</span><span class="muted">Alex · Аккаунт ▾</span></div>
+    <div class="shell">
+      <div class="sidebar"><span class="active">Библиотека</span><span>Каталог модов</span><span>Настройки</span></div>
+      <div class="screen">
+        <div class="details-grid">
+          <div>
+            <h3>Профили</h3>
+            <div class="actions"><span class="button">Создать</span><span class="button">Импортировать</span></div>
+            <ul class="line-list">
+              <li class="selected"><span>Выживание</span><span class="meta mono">1.21.1</span></li>
+              <li><span>Ваниль</span><span class="meta mono">1.21.4</span></li>
+              <li><span>Приключения</span><span class="meta mono">1.21.1</span></li>
+            </ul>
+          </div>
+          <div class="inspect">
+            <h3>Выживание</h3>
+            <p class="meta"><span class="mono">Minecraft 1.21.1</span> · Fabric</p>
+            <div class="detail-tabs"><span>Обзор</span><span>Моды</span><span>Файлы</span><span>Логи</span></div>
+            <p class="muted">Готов к запуску</p>
+            <div class="actions"><span class="button primary">Играть</span><span class="button">Настроить профиль</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>Подходит для частого переключения между сборками. В узком окне детали открываются отдельной панелью. При трёх и более профилях можно быстро найти нужный по имени, а сортировку и фильтр держать рядом со списком.</p>
+  <details><summary>Что увидит пользователь при первой установке</summary><p>Список покажет «Создать» и «Импортировать». Правая панель появится после выбора первого профиля.</p></details>
+</section>
+
+<section id="compact" aria-labelledby="compact-heading">
+  <h2 id="compact-heading">3. Компактное окно</h2>
+  <p>Небольшое окно с переключателем профилей и запуском. Управление библиотекой, каталог и настройки открываются из меню. Панель операций остаётся видимой в том же окне.</p>
+  <div class="window compact" aria-label="Макет компактного окна">
+    <div class="titlebar"><span>OLauncher Flash</span><span class="muted">Меню ▾</span></div>
+    <div class="screen">
+      <div class="profile-select">
+        <div><h3>Выживание</h3><p class="meta"><span class="mono">Minecraft 1.21.1</span> · Fabric</p></div>
+        <span class="button">Выбрать ▾</span>
+      </div>
+      <div class="compact-play"><span class="button primary">Играть</span><span class="button">Профиль</span></div>
+    </div>
+    <div class="status"><span>Готов к запуску</span><span>Alex · Аккаунт ▾</span></div>
+  </div>
+  <p>Подходит, когда достаточно нескольких профилей и лаунчер должен занимать мало места. Импорт и каталог здесь доступны в меню, поэтому требуют дополнительного действия.</p>
+  <details><summary>Что увидит пользователь при первой установке</summary><p>Вместо переключателя будут два действия — создать Vanilla-профиль или импортировать сборку. Версия и загрузчик доступны у нового профиля через «Настроить».</p></details>
+</section>
+
+<section aria-labelledby="flows">
+  <h2 id="flows">Сценарии для всех вариантов</h2>
+  <ol>
+    <li><strong>Создать профиль.</strong> Предложить стабильный релиз и Vanilla. Открывать список версий и совместимых загрузчиков по запросу. Добавление модов и точная версия загрузчика доступны из созданного профиля.</li>
+    <li><strong>Импортировать сборку.</strong> Одно окно для файла, ссылки или вставленного JSON. После проверки показать название, версию, загрузчик, источник и состав. При повторном импорте явно предложить обновить выбранный профиль или создать копию.</li>
+    <li><strong>Добавить мод.</strong> Каталог доступен сразу. При открытии из профиля фильтры подставляют его версию и загрузчик. Перед установкой видны целевой профиль и обязательные зависимости.</li>
+    <li><strong>Установить и запустить.</strong> Одно действие на состояние — «Установить», «Играть» или «Восстановить». Во время работы видны этап, профиль и «Отменить». После сбоя рядом с причиной доступны «Повторить» и «Открыть лог».</li>
+  </ol>
+  <p class="muted">Для выбора используем общую спокойную палитру. Главные различия — первый экран, видимость библиотеки и количество переходов.</p>
+</section>
+</main>
+</body>
+</html>

@@ -9,9 +9,9 @@ try {
     Copy-Item target/release/okruga.exe dist/ -Force
     Copy-Item pack/portable.txt dist/ -Force
     Copy-Item pack/README.txt dist/ -Force
-    Remove-Item dist/OkrugaLauncher-portable.zip -ErrorAction SilentlyContinue
-    Compress-Archive -Path dist/okruga.exe,dist/portable.txt,dist/README.txt -DestinationPath dist/OkrugaLauncher-portable.zip
-    Write-Host "Done: dist/OkrugaLauncher-portable.zip"
+    Remove-Item dist/OLauncher-Flash-portable.zip -ErrorAction SilentlyContinue
+    Compress-Archive -Path dist/okruga.exe,dist/portable.txt,dist/README.txt -DestinationPath dist/OLauncher-Flash-portable.zip
+    Write-Host "Done: dist/OLauncher-Flash-portable.zip"
 } finally {
     Pop-Location
 }

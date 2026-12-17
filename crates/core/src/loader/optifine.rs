@@ -97,7 +97,11 @@ pub fn inspect(path: &Path) -> Result<Installer> {
 
 fn parse_filename(path: &Path) -> Option<(String, String, String)> {
     let name = path.file_name()?.to_str()?.trim_end_matches(".jar");
-    let parts: Vec<&str> = name.split('_').collect();
+    let parts: Vec<&str> = name
+        .strip_prefix("preview_")
+        .unwrap_or(name)
+        .split('_')
+        .collect();
     if parts.len() < 4 || !parts[0].eq_ignore_ascii_case("OptiFine") {
         return None;
     }
@@ -271,7 +275,7 @@ pub fn cache_dir(game_dir: &Path) -> PathBuf {
 }
 
 /// Находит закэшированный installer по `edition_release`.
-pub fn find_cached(game_dir: &Path, edition_release: &str) -> Result<Installer> {
+pub fn find_cached(game_dir: &Path, minecraft: &str, edition_release: &str) -> Result<Installer> {
     let dir = cache_dir(game_dir);
     let entries = std::fs::read_dir(&dir).with_context(|| {
         format!(
@@ -285,7 +289,7 @@ pub fn find_cached(game_dir: &Path, edition_release: &str) -> Result<Installer> 
             continue;
         }
         if let Ok(installer) = inspect(&path) {
-            if installer.edition_release == edition_release {
+            if installer.minecraft == minecraft && installer.edition_release == edition_release {
                 return Ok(installer);
             }
         }
@@ -350,7 +354,7 @@ pub fn install_forge_mod(
     game_dir: &Path,
     edition_release: &str,
 ) -> Result<PathBuf> {
-    let installer = find_cached(game_dir, edition_release)?;
+    let installer = find_cached(game_dir, &instance.config.minecraft, edition_release)?;
     ensure_matches(&installer, &instance.config.minecraft)?;
     validate_forge_mod(&installer)?;
     let directory = instance.mods_dir();
@@ -529,7 +533,7 @@ pub async fn resolve(
     game_dir: &Path,
     progress: &Progress,
 ) -> Result<Version> {
-    let installer = find_cached(game_dir, edition_release)?;
+    let installer = find_cached(game_dir, minecraft, edition_release)?;
     if installer.minecraft != minecraft {
         bail!(
             "OptiFine {} предназначен для Minecraft {}, а профиль — {}",
@@ -821,9 +825,10 @@ mod tests {
         std::fs::create_dir_all(&game).unwrap();
         let cached = cache(&game, &source).unwrap();
         assert!(cached.path.is_file());
-        let found = find_cached(&game, "HD_U_J1").unwrap();
+        let found = find_cached(&game, "1.21.1", "HD_U_J1").unwrap();
         assert_eq!(found.path, cached.path);
-        assert!(find_cached(&game, "HD_U_X9").is_err());
+        assert!(find_cached(&game, "1.21", "HD_U_J1").is_err());
+        assert!(find_cached(&game, "1.21.1", "HD_U_X9").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
