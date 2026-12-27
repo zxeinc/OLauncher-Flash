@@ -92,7 +92,7 @@ impl Launcher {
                 loader: None,
             }),
             Some(kind) => {
-                let version = match preferred_loader_version {
+                let version = match preferred_loader_version.filter(|v| !v.is_empty()) {
                     Some(version) => version.to_string(),
                     None => crate::loader::latest(&self.http, kind, &spec.minecraft).await?,
                 };
@@ -391,6 +391,15 @@ impl Launcher {
         Ok(())
     }
 
+    // A failed first installation must retain the requested loader.
+    // Empty version means resolve it when the installation resumes.
+    fn pending_loader(spec: &VersionSpec) -> Option<crate::manifest::PackLoader> {
+        spec.loader.map(|kind| crate::manifest::PackLoader {
+            kind,
+            version: String::new(),
+        })
+    }
+
     /// Создаёт (или открывает) быстрый инстанс для версии с главной страницы.
     pub fn quick_instance(&self, spec: &VersionSpec) -> Result<Instance> {
         let path = Instance::path(&self.game_dir(), &spec.slug());
@@ -402,6 +411,7 @@ impl Launcher {
             InstanceConfig {
                 slug: spec.slug(),
                 name: spec.label(),
+                loader: Self::pending_loader(spec),
                 kind: InstanceKind::Quick,
                 minecraft: spec.minecraft.clone(),
                 created_at: now_secs(),
@@ -426,7 +436,12 @@ impl Launcher {
                 return Ok(main);
             }
         } else {
-            let main = Instance::ensure_main(&game, &spec.minecraft, None, "Основной профиль")?;
+            let main = Instance::ensure_main(
+                &game,
+                &spec.minecraft,
+                Self::pending_loader(spec),
+                "Основной профиль",
+            )?;
             return Ok(main);
         }
         self.quick_instance(spec)
@@ -1128,6 +1143,14 @@ mod tests {
         assert_eq!(instance.dir, launcher.game_dir());
         assert_eq!(instance.config.kind, InstanceKind::Main);
         assert!(launcher.game_dir().join("instance.json").is_file());
+        let fabric = VersionSpec::new("26.4", Some(crate::manifest::LoaderKind::Fabric));
+        let quick = launcher.instance_for_spec(&fabric).unwrap();
+        let reopened = Instance::open(quick.dir).unwrap();
+        assert_eq!(
+            reopened.config.loader.unwrap().kind,
+            crate::manifest::LoaderKind::Fabric
+        );
+        assert!(!reopened.config.ready);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -2,6 +2,30 @@ use crate::theme::{colors, lerp};
 use eframe::egui::{self, Color32, TextureOptions, Ui};
 use std::time::Duration;
 
+const SCENE_FPS: f64 = 24.0;
+
+#[derive(Clone, Copy, Default)]
+struct SceneClock {
+    elapsed: f64,
+    last: Option<f64>,
+}
+
+impl SceneClock {
+    fn tick(&mut self, now: f64, active: bool) -> (u64, Option<Duration>) {
+        if active {
+            if let Some(last) = self.last.replace(now) {
+                self.elapsed += (now - last).clamp(0., 0.15);
+            }
+        } else {
+            self.last = None;
+        }
+        // Schedule the next frame boundary, even after early input or a late repaint.
+        let position = self.elapsed * SCENE_FPS;
+        let delay = active.then(|| Duration::from_secs_f64((1. - position.fract()) / SCENE_FPS));
+        (position.floor() as u64, delay)
+    }
+}
+
 pub fn show(ui: &mut Ui, animate: bool) {
     let height = (ui.ctx().screen_rect().height() * 0.37).clamp(164.0, 260.0);
     let (rect, _) = ui.allocate_exact_size(
@@ -15,11 +39,13 @@ pub fn show(ui: &mut Ui, animate: bool) {
     let active =
         animate && ui.input(|input| input.focused && input.viewport().minimized != Some(true));
     let id = ui.id().with(("scene-time", colors().id));
-    let mut time = ui.data(|data| data.get_temp::<f32>(id).unwrap_or_default());
-    if active {
-        time += ui.input(|input| input.unstable_dt.min(0.15));
-        ui.data_mut(|data| data.insert_temp(id, time));
-        ui.ctx().request_repaint_after(Duration::from_millis(83));
+    let now = ui.input(|input| input.time);
+    let (frame, delay) = ui.data_mut(|data| {
+        data.get_temp_mut_or_default::<SceneClock>(id)
+            .tick(now, active)
+    });
+    if let Some(delay) = delay {
+        ui.ctx().request_repaint_after(delay);
     }
 
     let size = [
@@ -27,16 +53,15 @@ pub fn show(ui: &mut Ui, animate: bool) {
         144,
     ];
     // Keep an uploaded frame across input events, including when motion is off.
-    let frame = (time * 12.).floor() as u32;
     let key = ui.id().with("voxel-frame");
-    type Cached = (u32, [usize; 2], String, egui::TextureHandle);
+    type Cached = (u64, [usize; 2], String, egui::TextureHandle);
     let mut cached = ui.data(|d| d.get_temp::<Cached>(key));
     let name = colors().id;
     if cached
         .as_ref()
         .is_none_or(|(f, s, n, _)| *f != frame || *s != size || n != name)
     {
-        let image = render(name, size, frame as f32 / 12.);
+        let image = render(name, size, (frame as f64 / SCENE_FPS) as f32);
         let texture = if let Some((_, _, _, mut tex)) = cached.take() {
             tex.set(image, TextureOptions::NEAREST);
             tex
@@ -82,7 +107,7 @@ impl World {
     }
     // Orthographic projection keeps faces parallel. Invert their two screen
     // axes per pixel and interpolate depth, including overlapping thin parts.
-    fn face(&mut self, p: V, u: V, v: V, color: Color32) {
+    fn face(&mut self, p: V, u: V, v: V, color: impl Fn(f32, f32) -> Color32) {
         let det = u[0] * v[1] - u[1] * v[0];
         if det.abs() < 0.001 {
             return;
@@ -105,12 +130,17 @@ impl World {
                 let k = y * w + x;
                 if z > self.depth[k] {
                     self.depth[k] = z;
-                    self.img.pixels[k] = color;
+                    self.img.pixels[k] = color(a, b);
                 }
             }
         }
     }
     fn block(&mut self, pos: V, size: V, col: u32) {
+        self.capped(pos, size, 0., col, col);
+    }
+    // One depth surface for both materials prevents z-fighting and raster seams.
+    fn capped(&mut self, pos: V, size: V, cap: f32, col: u32, top: u32) {
+        let split = 0.5 - cap / size[1];
         let p = self.project(pos);
         let axes: [V; 3] = std::array::from_fn(|i| {
             let mut end = pos;
@@ -127,12 +157,20 @@ impl World {
                 1 => 0.,
                 _ => 0.12,
             };
-            self.face(
-                center,
-                axes[(i + 1) % 3],
-                axes[(i + 2) % 3],
-                lerp(base, rgb(0x171333), shade),
-            );
+            let bottom = lerp(base, rgb(0x171333), shade);
+            let upper = lerp(rgb(top), rgb(0x171333), shade);
+            self.face(center, axes[(i + 1) % 3], axes[(i + 2) % 3], |a, b| {
+                let height = match i {
+                    0 => a,
+                    1 => sign * 0.5,
+                    _ => b,
+                };
+                if height >= split {
+                    upper
+                } else {
+                    bottom
+                }
+            });
         }
     }
     fn cube(&mut self, p: V, s: f32, c: u32) {
@@ -149,14 +187,11 @@ impl World {
                 let z = j as f32;
                 let n = (i * 17 + j * 31).rem_euclid(5);
                 let h = 0.5 + (18 - r) as f32 * 0.085 + n as f32 * 0.14;
-                self.block(
-                    [x, -2.36 - h * 0.5, z],
-                    [1., h, 1.],
+                self.capped(
+                    [x, -2.18 - h * 0.5, z],
+                    [1., h + 0.38, 1.],
+                    0.38,
                     if n == 0 { rock + 0x090604 } else { rock },
-                );
-                self.block(
-                    [x, -2.18, z],
-                    [1., 0.38, 1.],
                     if n == 1 { top - 0x070402 } else { top },
                 );
             }
@@ -167,8 +202,13 @@ impl World {
         for i in 0..4 {
             let y = -2. + (1.3 + i as f32 * 0.87) * k;
             let d = (3. - i as f32 * 0.63) * k;
-            self.block([x, y, z], [d, k, d], 0x27726b);
-            self.block([x, y + k * 0.55, z], [d, 0.34, d], SNOW);
+            self.capped(
+                [x, y + 0.08 * k, z],
+                [d, 0.87 * k, d],
+                0.25 * k,
+                0x27726b,
+                SNOW,
+            );
         }
     }
 }
@@ -261,15 +301,14 @@ fn render(name: &str, size: [usize; 2], t: f32) -> egui::ColorImage {
             for i in 0..5 {
                 m.block(
                     [0., -1.7 + i as f32 * 0.6, 0.],
-                    [4.2, 0.61, 3.4],
+                    [4.2, 0.6, 3.4],
                     if i % 2 == 0 { WOOD } else { 0xb87545 },
                 );
             }
             for i in 0..4 {
                 let d = 5.6 - i as f32 * 1.35;
                 let y = 1. + i as f32 * 0.65;
-                m.block([0., y, 0.], [d, 0.55, 4.2], 0x592f43);
-                m.block([0., y + 0.35, 0.], [d, 0.31, 4.2], SNOW);
+                m.capped([0., y + 0.05, 0.], [d, 0.65, 4.2], 0.26, 0x592f43, SNOW);
             }
             m.block([0., -0.86, 1.75], [0.92, 2.25, 0.18], 0x602f2f);
             m.cube([0.3, -1., 1.87], 0.16, GOLD);
@@ -531,8 +570,7 @@ fn render(name: &str, size: [usize; 2], t: f32) -> egui::ColorImage {
                 let a = i as f32;
                 let d = if i == 0 { 6. } else { 3. };
                 let y = -2.5 + (a + t * 1.6).sin() * 0.4;
-                m.block([a * 5., y, 0.], [d, 1.25, d], 0x57cde4);
-                m.block([a * 5., y + 0.65, 0.], [d, 0.29, d], SNOW);
+                m.capped([a * 5., y + 0.085, 0.], [d, 1.42, d], 0.29, 0x57cde4, SNOW);
             }
             m.block([0., bob, 0.], [3.3, 3., 2.8], INK);
             m.block([0., bob, 1.4], [2.5, 2.52, 0.43], SNOW);
@@ -650,6 +688,50 @@ fn render(name: &str, size: [usize; 2], t: f32) -> egui::ColorImage {
 mod tests {
     use super::*;
     #[test]
+    fn snow_seams_match_a_solid_block_during_motion() {
+        for frame in 0..144 {
+            let t = frame as f32 / SCENE_FPS as f32;
+            let world = || World {
+                img: egui::ColorImage::new([112, 144], Color32::TRANSPARENT),
+                depth: vec![f32::NEG_INFINITY; 112 * 144],
+                yaw: (-0.48 + 0.31 * (t * 0.42).sin()).sin_cos(),
+                pitch: (0.36 + 0.045 * (t * 0.5).sin()).sin_cos(),
+            };
+            for (size, cap) in [
+                ([6., 1.42, 6.], 0.29),
+                ([5.6, 0.65, 4.2], 0.26),
+                ([3., 0.87, 3.], 0.25),
+            ] {
+                let pos = [0., (t * 1.6).sin() * 0.4, 0.];
+                let mut split = world();
+                split.capped(pos, size, cap, WOOD, SNOW);
+                let mut solid = world();
+                solid.block(pos, size, WOOD);
+                for (a, b) in split.depth.iter().zip(&solid.depth) {
+                    assert!(
+                        a == b || (a - b).abs() < 0.0001,
+                        "frame {frame} depth {a}/{b}"
+                    );
+                }
+                // In each column the white top must never alternate with the base.
+                for x in 0..112 {
+                    let mut base = false;
+                    for y in 0..144 {
+                        let pixel = split.img.pixels[y * 112 + x];
+                        if pixel == Color32::TRANSPARENT {
+                            continue;
+                        }
+                        if pixel.b() < 120 {
+                            base = true
+                        } else {
+                            assert!(!base, "snow below seam at {x},{y} frame {frame}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
     fn scenes_are_distinct_and_animated() {
         let mut frames = std::collections::HashSet::new();
         for palette in crate::theme::PALETTES.iter() {
@@ -658,6 +740,22 @@ mod tests {
             assert!(frames.insert(frame.pixels));
         }
     }
+    #[test]
+    fn scene_clock_keeps_24_fps_and_freezes_on_pause() {
+        let mut clock = SceneClock::default();
+        let mut frames = std::collections::HashSet::new();
+        for sample in 0..120 {
+            let (frame, delay) = clock.tick(sample as f64 / 120., true);
+            assert!(delay.unwrap() <= Duration::from_secs_f64(1. / 24.));
+            frames.insert(frame);
+        }
+        assert_eq!(frames.len(), 24);
+        assert_eq!(clock.tick(1., true).0, 24);
+        assert_eq!(clock.tick(2., false), (24, None));
+        assert_eq!(clock.tick(200., true).0, 24);
+        assert_eq!(clock.tick(200.042, true).0, 25);
+    }
+
     #[test]
     fn paused_frame_is_reused() {
         let ctx = egui::Context::default();
@@ -680,7 +778,11 @@ mod tests {
         };
         assert_eq!(run(0., false), 1);
         assert_eq!(run(0.1, false), 0);
-        assert_eq!(run(0.2, true), 1);
+        assert_eq!(run(0.2, true), 0);
+        assert_eq!(run(0.24, true), 0);
+        assert_eq!(run(0.242, true), 1);
+        assert_eq!(run(0.25, true), 0);
+        assert_eq!(run(0.284, true), 1);
     }
 }
 

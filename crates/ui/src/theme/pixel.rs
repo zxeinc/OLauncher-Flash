@@ -1,123 +1,258 @@
 //! Пиксельные значки из набора Pixelarticons (MIT, https://github.com/halfmage/pixelarticons).
-//! Каждый значок — монохромная битовая карта 24×24, окрашивается одним цветом темы.
+//! Адаптация для малых размеров. Одна клетка соответствует 2×2 точкам исходной сетки 24×24.
 
 use super::{colors, draw_focus_ring, keyboard_activated, Icon};
 use eframe::egui::{self, vec2, Color32, Mesh, Painter, Pos2, Rect, Ui};
 
-pub type Bitmap = [u32; 24];
+// Десять клеток рисунка и по одной свободной клетке с каждой стороны.
+// Фиксированная длина строки позволяет проверить ширину при компиляции.
+type Bitmap = [&'static [u8; 10]; 10];
 
 static LIBRARY: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000000, 0x000018, 0x000018, 0x019818, 0x019818, 0x019998,
-    0x019998, 0x019998, 0x061998, 0x061998, 0x061998, 0x061998, 0x061998, 0x181998, 0x181998,
-    0x181998, 0x181998, 0x181998, 0x000000, 0x000000, 0x000000,
+    b"#.........",
+    b"#..#......",
+    b"#..#.#.#..",
+    b"#..#.#.#..",
+    b"#..#.#.##.",
+    b"#..#.#..#.",
+    b"#..#.#..#.",
+    b"#..#.#..##",
+    b"#..#.#...#",
+    b"#..#.#...#",
 ];
 
 static BLOCKS: Bitmap = [
-    0x000000, 0x1f8000, 0x1f8000, 0x606000, 0x606000, 0x6061f8, 0x6061f8, 0x606606, 0x606606,
-    0x1f8606, 0x1f8606, 0x000606, 0x000606, 0x01fffe, 0x01fffe, 0x060606, 0x060606, 0x060606,
-    0x060606, 0x060606, 0x060606, 0x01fff8, 0x01fff8, 0x000000,
+    b"......####",
+    b"......#..#",
+    b"####..#..#",
+    b"#..#..####",
+    b"#..#......",
+    b"#..#######",
+    b"####..#..#",
+    b"#..#..#..#",
+    b"#..#..#..#",
+    b"##########",
 ];
 
 static POTION: Bitmap = [
-    0x000000, 0x000000, 0x03ffc0, 0x03ffc0, 0x0300c0, 0x0300c0, 0x03ffc0, 0x03ffc0, 0x00c300,
-    0x00c300, 0x0300c0, 0x0300c0, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030,
-    0x0c0030, 0x0c0030, 0x0ffff0, 0x0ffff0, 0x000000, 0x000000,
+    b"..######..",
+    b"..#....#..",
+    b"..######..",
+    b"...#..#...",
+    b"..##..##..",
+    b".##....##.",
+    b".#......#.",
+    b".#.####.#.",
+    b".#......#.",
+    b".########.",
 ];
 
 static SETTINGS: Bitmap = [
-    0x000000, 0x000000, 0x03c000, 0x03c000, 0x0c3000, 0x0c3000, 0x3c3ffc, 0x3c3ffc, 0x0c3000,
-    0x0c3000, 0x03c000, 0x03c000, 0x0003c0, 0x0003c0, 0x000c30, 0x000c30, 0x3ffc3c, 0x3ffc3c,
-    0x000c30, 0x000c30, 0x0003c0, 0x0003c0, 0x000000, 0x000000,
+    b".....###..",
+    b"....##.##.",
+    b"#####...##",
+    b"....##.##.",
+    b".....###..",
+    b"..###.....",
+    b".##.##....",
+    b"##...#####",
+    b".##.##....",
+    b"..###.....",
 ];
 
 static SLIDERS_HORIZONTAL: Bitmap = [
-    0x000000, 0x000000, 0x006000, 0x006000, 0x3fe7fc, 0x3fe7fc, 0x006000, 0x006000, 0x000000,
-    0x000180, 0x000180, 0x3ff9fc, 0x3ff9fc, 0x000180, 0x000180, 0x000000, 0x018000, 0x018000,
-    0x3f9ffc, 0x3f9ffc, 0x018000, 0x018000, 0x000000, 0x000000,
+    b"..#.......",
+    b"##########",
+    b"..#.......",
+    b".......#..",
+    b"##########",
+    b".......#..",
+    b"..........",
+    b"....#.....",
+    b"##########",
+    b"....#.....",
 ];
 
 static IMAGE: Bitmap = [
-    0x000000, 0x000000, 0x0ffff0, 0x0ffff0, 0x30000c, 0x30000c, 0x30030c, 0x30030c, 0x300ccc,
-    0x300ccc, 0x30030c, 0x30030c, 0x33000c, 0x33000c, 0x3ccc0c, 0x3ccc0c, 0x30330c, 0x30330c,
-    0x30c0cc, 0x30c0cc, 0x0ffff0, 0x0ffff0, 0x000000, 0x000000,
+    b"##########",
+    b"#........#",
+    b"#.....##.#",
+    b"#.....##.#",
+    b"#........#",
+    b"#..##....#",
+    b"#.####..##",
+    b"###..#####",
+    b"#.....##.#",
+    b"##########",
 ];
 
 static FOLDER: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000000, 0x0003f0, 0x0003f0, 0x0ffc0c, 0x0ffc0c, 0x30000c,
-    0x30000c, 0x30000c, 0x30000c, 0x30000c, 0x30000c, 0x30000c, 0x30000c, 0x30000c, 0x30000c,
-    0x0ffff0, 0x0ffff0, 0x000000, 0x000000, 0x000000, 0x000000,
+    b"..........",
+    b"####......",
+    b"#..#######",
+    b"#........#",
+    b"##########",
+    b"#........#",
+    b"#........#",
+    b"#........#",
+    b"##########",
+    b"..........",
 ];
 
 static USER: Bitmap = [
-    0x000000, 0x000000, 0x007e00, 0x007e00, 0x018180, 0x018180, 0x018180, 0x018180, 0x018180,
-    0x018180, 0x007e00, 0x007e00, 0x000000, 0x000000, 0x00ff00, 0x00ff00, 0x0300c0, 0x0300c0,
-    0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x000000, 0x000000,
+    b"...####...",
+    b"..##..##..",
+    b"..#....#..",
+    b"..#....#..",
+    b"..##..##..",
+    b"...####...",
+    b"..........",
+    b"..######..",
+    b".##....##.",
+    b".#......#.",
 ];
 
 static FILE_TEXT: Bitmap = [
-    0x000000, 0x000000, 0x00ffc0, 0x00ffc0, 0x033030, 0x033030, 0x0c3030, 0x0c3030, 0x0ff330,
-    0x0ff330, 0x0c0030, 0x0c0030, 0x0cff30, 0x0cff30, 0x0c0030, 0x0c0030, 0x0cff30, 0x0cff30,
-    0x0c0030, 0x0c0030, 0x03ffc0, 0x03ffc0, 0x000000, 0x000000,
+    b".######...",
+    b".#...###..",
+    b".#...#.##.",
+    b".#...####.",
+    b".#......#.",
+    b".#.####.#.",
+    b".#......#.",
+    b".#.####.#.",
+    b".#......#.",
+    b".########.",
 ];
 
 static PACKAGE: Bitmap = [
-    0x000000, 0x000000, 0x003c00, 0x003c00, 0x03c3c0, 0x03c3c0, 0x3c3c3c, 0x3c3c3c, 0x33c3cc,
-    0x33c3cc, 0x303c0c, 0x303c0c, 0x30300c, 0x30300c, 0x30300c, 0x30300c, 0x3c303c, 0x3c303c,
-    0x03f3c0, 0x03f3c0, 0x003c00, 0x003c00, 0x000000, 0x000000,
+    b"....##....",
+    b"..######..",
+    b"###....###",
+    b"#.##..##.#",
+    b"#..####..#",
+    b"#...##...#",
+    b"#...##...#",
+    b"###.##.###",
+    b"..######..",
+    b"....##....",
 ];
 
 static PLAY: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000180, 0x000180, 0x000780, 0x000780, 0x001980, 0x001980,
-    0x006180, 0x006180, 0x018180, 0x018180, 0x006180, 0x006180, 0x001980, 0x001980, 0x000780,
-    0x000780, 0x000180, 0x000180, 0x000000, 0x000000, 0x000000,
+    b".##.......",
+    b".###......",
+    b".#####....",
+    b".######...",
+    b".########.",
+    b".########.",
+    b".######...",
+    b".#####....",
+    b".###......",
+    b".##.......",
 ];
 
 static DOWNLOAD: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x001800, 0x001800, 0x001800, 0x001800, 0x001800, 0x001800,
-    0x001800, 0x001800, 0x01ff80, 0x01ff80, 0x007e00, 0x007e00, 0x181818, 0x181818, 0x180018,
-    0x180018, 0x07ffe0, 0x07ffe0, 0x000000, 0x000000, 0x000000,
+    b"....##....",
+    b"....##....",
+    b"....##....",
+    b".##.##.##.",
+    b"..######..",
+    b"...####...",
+    b"....##....",
+    b"#........#",
+    b"#........#",
+    b"##########",
 ];
 
 static SEARCH: Bitmap = [
-    0x000000, 0x000000, 0x003fc0, 0x003fc0, 0x00c030, 0x00c030, 0x03000c, 0x03000c, 0x03000c,
-    0x03000c, 0x03000c, 0x03000c, 0x03000c, 0x03000c, 0x00c030, 0x00c030, 0x033fc0, 0x033fc0,
-    0x0c0000, 0x0c0000, 0x300000, 0x300000, 0x000000, 0x000000,
+    b"..####....",
+    b".##..##...",
+    b"##....##..",
+    b"#......#..",
+    b"#......#..",
+    b"##....##..",
+    b".##..###..",
+    b"..####.##.",
+    b"........##",
+    b".........#",
 ];
 
 static RELOAD: Bitmap = [
-    0x000000, 0x000000, 0x00c000, 0x00c000, 0x03c000, 0x03c000, 0x0ffff0, 0x0ffff0, 0x03c00c,
-    0x03c00c, 0x00c00c, 0x30c00c, 0x30030c, 0x300300, 0x3003c0, 0x3003c0, 0x0ffff0, 0x0ffff0,
-    0x0003c0, 0x0003c0, 0x000300, 0x000300, 0x000000, 0x000000,
+    b"......#...",
+    b"......##..",
+    b".########.",
+    b"##....##..",
+    b"#.....#...",
+    b"...#.....#",
+    b"..##....##",
+    b".########.",
+    b"..##......",
+    b"...#......",
 ];
 
 static PLUS: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000000, 0x001800, 0x001800, 0x001800, 0x001800, 0x001800,
-    0x001800, 0x001800, 0x0ffff0, 0x0ffff0, 0x001800, 0x001800, 0x001800, 0x001800, 0x001800,
-    0x001800, 0x001800, 0x000000, 0x000000, 0x000000, 0x000000,
+    b"..........",
+    b"....##....",
+    b"....##....",
+    b"....##....",
+    b".########.",
+    b".########.",
+    b"....##....",
+    b"....##....",
+    b"....##....",
+    b"..........",
 ];
 
 static CHECK: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x0c0000, 0x0c0000, 0x030000,
-    0x030000, 0x00c000, 0x00c000, 0x003030, 0x003030, 0x000cc0, 0x000cc0, 0x000300, 0x000300,
-    0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000,
+    b"..........",
+    b"........##",
+    b".......###",
+    b"......###.",
+    b"##...###..",
+    b"###.###...",
+    b".#####....",
+    b"..###.....",
+    b"...#......",
+    b"..........",
 ];
 
 static CHEVRON_RIGHT: Bitmap = [
-    0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000300, 0x000300, 0x000c00, 0x000c00,
-    0x003000, 0x003000, 0x00c000, 0x00c000, 0x003000, 0x003000, 0x000c00, 0x000c00, 0x000300,
-    0x000300, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000,
+    b"..........",
+    b"..##......",
+    b"...##.....",
+    b"....##....",
+    b".....##...",
+    b".....##...",
+    b"....##....",
+    b"...##.....",
+    b"..##......",
+    b"..........",
 ];
 
 static TRASH: Bitmap = [
-    0x000000, 0x000000, 0x007e00, 0x007e00, 0x018180, 0x018180, 0x3ffffc, 0x3ffffc, 0x0c0030,
-    0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030, 0x0c0030,
-    0x0c0030, 0x0c0030, 0x03ffc0, 0x03ffc0, 0x000000, 0x000000,
+    b"...####...",
+    b"...#..#...",
+    b"##########",
+    b".#......#.",
+    b".#.#..#.#.",
+    b".#.#..#.#.",
+    b".#.#..#.#.",
+    b".#.#..#.#.",
+    b".#......#.",
+    b".########.",
 ];
 
 static SPARKLES: Bitmap = [
-    0x000000, 0x181800, 0x181800, 0x7e1800, 0x7e1800, 0x186600, 0x186600, 0x006600, 0x006600,
-    0x0781e0, 0x0781e0, 0x78001e, 0x78001e, 0x0781e0, 0x0781e0, 0x006600, 0x006600, 0x006618,
-    0x006618, 0x001866, 0x001866, 0x001818, 0x001818, 0x000000,
+    b"....#...#.",
+    b"....#..###",
+    b"...###..#.",
+    b"..##.##...",
+    b"###...###.",
+    b"..##.##...",
+    b".#.###....",
+    b"###.#...#.",
+    b".#..#..###",
+    b"........#.",
 ];
 
 /// Доступные значки интерфейса.
@@ -172,34 +307,47 @@ impl Art {
 
 /// Рисует значок одним цветом в квадрате со стороной `size` с центром `center`.
 pub fn paint(painter: &Painter, center: Pos2, size: f32, art: Art, color: Color32) {
-    let bitmap = art.bitmap();
+    painter.add(icon_mesh(
+        center,
+        size,
+        art,
+        color,
+        painter.ctx().pixels_per_point(),
+    ));
+}
+
+fn icon_mesh(center: Pos2, size: f32, art: Art, color: Color32, scale: f32) -> Mesh {
+    // Snap once, before drawing. Rounding each edge independently broke
+    // diagonals when a 24 px source was squeezed into a 14 px control.
+    let physical = size * scale;
+    let cell = (physical / 12.)
+        .round()
+        .min((physical / 10.).floor())
+        .max(1.);
+    let left = (center.x * scale).round() - 5. * cell;
+    let top = (center.y * scale).round() - 5. * cell;
+    let point = |x: usize, y: usize| {
+        Pos2::new(
+            (left + x as f32 * cell) / scale,
+            (top + y as f32 * cell) / scale,
+        )
+    };
     let mut mesh = Mesh::default();
-    let scale = painter.ctx().pixels_per_point();
-    let cell = size / 24.0;
-    let edge = |p: f32, i: usize| ((p + (i as f32 - 12.0) * cell) * scale).round() / scale;
-    for (y, bits) in bitmap.iter().enumerate() {
+    for (y, row) in art.bitmap().iter().enumerate() {
         let mut x = 0;
-        while x < 24 {
-            if bits & (1 << x) == 0 {
+        while x < row.len() {
+            if row[x] != b'#' {
                 x += 1;
                 continue;
             }
             let start = x;
-            while x < 24 && bits & (1 << x) != 0 {
+            while x < row.len() && row[x] == b'#' {
                 x += 1;
             }
-            let top = edge(center.y, y);
-            let bottom = edge(center.y, y + 1);
-            mesh.add_colored_rect(
-                Rect::from_min_max(
-                    Pos2::new(edge(center.x, start), top),
-                    Pos2::new(edge(center.x, x), bottom),
-                ),
-                color,
-            );
+            mesh.add_colored_rect(Rect::from_min_max(point(start, y), point(x, y + 1)), color);
         }
     }
-    painter.add(mesh);
+    mesh
 }
 
 fn art(kind: Icon) -> Art {
@@ -235,7 +383,7 @@ pub fn settings(ui: &Ui, center: Pos2, kind: Icon, color: Color32) {
         Icon::Logs => Art::FileText,
         _ => Art::Settings,
     };
-    paint(ui.painter(), center, 20.0, art, color);
+    paint(ui.painter(), center, 24.0, art, color);
 }
 
 pub fn tab(ui: &mut Ui, art: Art, label: &str, selected: bool) -> bool {
@@ -245,7 +393,7 @@ pub fn tab(ui: &mut Ui, art: Art, label: &str, selected: bool) -> bool {
         .layout_no_wrap(label.to_owned(), font.clone(), colors().text)
         .size()
         .x;
-    let (r, response) = ui.allocate_exact_size(vec2(width + 38., 32.), egui::Sense::click());
+    let (r, response) = ui.allocate_exact_size(vec2(width + 42., 32.), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label)
     });
@@ -266,13 +414,13 @@ pub fn tab(ui: &mut Ui, art: Art, label: &str, selected: bool) -> bool {
     };
     paint(
         ui.painter(),
-        r.left_center() + vec2(15., 0.),
-        20.,
+        r.left_center() + vec2(16., 0.),
+        24.,
         art,
         icon_color,
     );
     ui.painter().text(
-        r.left_center() + vec2(32., 0.),
+        r.left_center() + vec2(35., 0.),
         egui::Align2::LEFT_CENTER,
         label,
         font,
@@ -298,37 +446,97 @@ pub fn tab(ui: &mut Ui, art: Art, label: &str, selected: bool) -> bool {
 mod tests {
     use super::*;
 
+    const ARTS: [Art; 19] = [
+        Art::Library,
+        Art::Blocks,
+        Art::Potion,
+        Art::Settings,
+        Art::SlidersHorizontal,
+        Art::Image,
+        Art::Folder,
+        Art::User,
+        Art::FileText,
+        Art::Package,
+        Art::Play,
+        Art::Download,
+        Art::Search,
+        Art::Reload,
+        Art::Plus,
+        Art::Check,
+        Art::ChevronRight,
+        Art::Trash,
+        Art::Sparkles,
+    ];
     #[test]
-    fn all_icons_are_valid_24_by_24() {
-        let arts = [
-            Art::Library,
-            Art::Blocks,
-            Art::Potion,
-            Art::Settings,
-            Art::SlidersHorizontal,
-            Art::Image,
-            Art::Folder,
-            Art::User,
-            Art::FileText,
-            Art::Package,
-            Art::Play,
-            Art::Download,
-            Art::Search,
-            Art::Reload,
-            Art::Plus,
-            Art::Check,
-            Art::ChevronRight,
-            Art::Trash,
-            Art::Sparkles,
-        ];
-        for art in arts {
+    fn export_icon_sheet() {
+        let Some(path) = std::env::var_os("OLAUNCHER_ICON_SHEET") else {
+            return;
+        };
+        let mut image = image::RgbImage::new(19 * 54, 8 * 54);
+        for (line, scale) in [1., 1.25, 1.5, 2.].into_iter().enumerate() {
+            for (mode, (bg, fg)) in [
+                ([236, 244, 252], [23, 83, 159]),
+                ([24, 26, 42], [216, 226, 250]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = (line + mode * 4) as u32 * 54;
+                for dy in 0..54 {
+                    for x in 0..image.width() {
+                        image.put_pixel(x, y + dy, image::Rgb(bg));
+                    }
+                }
+                for (index, art) in ARTS.iter().enumerate() {
+                    let mesh = icon_mesh(
+                        Pos2::new(27. / scale, 27. / scale),
+                        24.,
+                        *art,
+                        Color32::WHITE,
+                        scale,
+                    );
+                    for quad in mesh.vertices.chunks_exact(4) {
+                        let rect = Rect::from_points(
+                            &quad.iter().map(|v| v.pos * scale).collect::<Vec<_>>(),
+                        );
+                        for dy in rect.top().round() as u32..rect.bottom().round() as u32 {
+                            for dx in rect.left().round() as u32..rect.right().round() as u32 {
+                                image.put_pixel(index as u32 * 54 + dx, y + dy, image::Rgb(fg));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        image.save(path).unwrap();
+    }
+
+    #[test]
+    fn all_icons_remain_aligned_at_windows_scales() {
+        for art in ARTS {
             let bitmap = art.bitmap();
-            assert_eq!(bitmap.len(), 24);
-            assert!(
-                bitmap.iter().all(|row| row & !0xFF_FFFF == 0),
-                "{art:?}: биты за пределами 24 колонок"
-            );
-            assert!(bitmap.iter().any(|row| *row != 0), "{art:?}: пустой значок");
+            assert!(bitmap
+                .iter()
+                .flat_map(|row| row.iter())
+                .all(|b| matches!(b, b'.' | b'#')));
+            for scale in [1., 1.25, 1.5, 1.75, 2., 2.25, 2.5, 3.] {
+                for size in [24., 36., 40.] {
+                    let center = Pos2::new(50.3, 44.7);
+                    let mesh = icon_mesh(center, size, art, Color32::WHITE, scale);
+                    assert!(mesh.is_valid() && !mesh.vertices.is_empty());
+                    for v in &mesh.vertices {
+                        for n in [v.pos.x * scale, v.pos.y * scale] {
+                            assert!((n - n.round()).abs() < 0.0001, "{art:?} {scale}");
+                        }
+                        assert!((v.pos - center).abs().max_elem() <= size * 0.5 + 0.51);
+                    }
+                    for quad in mesh.vertices.chunks_exact(4) {
+                        let bounds =
+                            Rect::from_points(&quad.iter().map(|v| v.pos).collect::<Vec<_>>());
+                        assert!(bounds.size().min_elem() * scale > 1.99, "{art:?} {scale}");
+                    }
+                }
+            }
         }
     }
 }

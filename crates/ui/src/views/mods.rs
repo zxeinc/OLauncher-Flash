@@ -161,16 +161,16 @@ fn store(app: &mut App, ui: &mut Ui) {
         .stroke(egui::Stroke::new(1.0_f32, theme::colors().border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(14, 12));
-    let outer_width = app.content_width(ui.ctx());
+    let outer_width = ui.available_width();
     frame.show(ui, |ui| {
-        ui.set_width((outer_width - 18.0).max(300.0));
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             let button_width = 92.0;
             let response = ui.add(
                 egui::TextEdit::singleline(&mut app.mods_query)
                     .id(egui::Id::new("mods-search"))
                     .hint_text("Поиск модов: sodium, iris, lithium, create…")
-                    .desired_width((ui.available_width() - button_width - 8.0).max(140.0)),
+                    .desired_width((ui.available_width() - button_width - 22.0).max(140.0)),
             );
             if app.mods_focus_search {
                 response.request_focus();
@@ -316,7 +316,7 @@ fn store(app: &mut App, ui: &mut Ui) {
         return;
     }
 
-    let height = ui.available_height().max(260.0);
+    let height = ui.available_height().max(80.0);
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("mods-store")
         .auto_shrink([false, false])
@@ -401,7 +401,7 @@ fn store_card(
     let mut add_clicked = false;
     let mut details_clicked = false;
 
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 256.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 302.0), egui::Sense::click());
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(12), theme::colors().surface);
     painter.rect_stroke(
@@ -495,7 +495,7 @@ fn store_card(
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(&hit.title)
-                        .font(theme::proportional(12.5))
+                        .font(theme::proportional(14.0))
                         .color(theme::colors().text),
                 )
                 .truncate(),
@@ -511,7 +511,7 @@ fn store_card(
                         },
                         crate::app::format_count(hit.downloads, "загрузка", "загрузки", "загрузок")
                     ))
-                    .font(theme::proportional(9.0))
+                    .font(theme::proportional(11.0))
                     .color(theme::colors().faint),
                 )
                 .truncate(),
@@ -521,19 +521,19 @@ fn store_card(
     child.add(
         egui::Label::new(
             egui::RichText::new(shorten(&hit.description, 90))
-                .font(theme::proportional(10.0))
+                .font(theme::proportional(12.0))
                 .color(theme::colors().muted),
         )
         .truncate(),
     );
-    child.horizontal_wrapped(|ui| {
+    child.horizontal(|ui| {
         for category in hit
             .categories
             .iter()
             .filter(|category| {
                 !matches!(category.as_str(), "fabric" | "quilt" | "forge" | "neoforge")
             })
-            .take(2)
+            .take(if installed || width < 285. { 1 } else { 2 })
         {
             tag_badge(ui, &category_label(category), theme::colors().accent);
         }
@@ -543,7 +543,7 @@ fn store_card(
     });
     // Кнопки прижимаем к низу карточки.
     let bottom = egui::Rect::from_min_max(
-        egui::pos2(content.left(), content.bottom() - 28.0),
+        egui::pos2(content.left(), content.bottom() - 40.0),
         content.max,
     );
     let mut buttons = ui.new_child(

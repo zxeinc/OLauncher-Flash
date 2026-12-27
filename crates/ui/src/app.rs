@@ -875,14 +875,6 @@ impl App {
             .find(|instance| instance.config.kind == InstanceKind::Main)
     }
 
-    pub fn content_width(&self, ctx: &egui::Context) -> f32 {
-        let total = self
-            .last_viewport
-            .map(|(width, _)| width as f32)
-            .unwrap_or_else(|| ctx.screen_rect().width());
-        (total - 48.0).max(320.0)
-    }
-
     pub fn instance_has_mods(instance: &Instance) -> bool {
         instance
             .config
@@ -3054,9 +3046,6 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
-        if !matches!(self.dialog, Dialog::None) {
-            theme::modal_backdrop(ctx);
-        }
         let dialog = std::mem::replace(&mut self.dialog, Dialog::None);
         match dialog {
             Dialog::None => {}
@@ -3081,7 +3070,7 @@ impl App {
         let mut remove = None;
         let mut offline = false;
         let mut close = false;
-        dialog_window(ctx, "Аккаунты", 450.0, |ui| {
+        let outside = dialog_window(ctx, "Аккаунты", 450.0, |ui| {
             theme::label(ui, "ОФЛАЙН-ВХОД", 9.5, theme::colors().faint);
             theme::label(
                 ui,
@@ -3169,21 +3158,22 @@ impl App {
                 );
                 theme::icon(
                     ui.painter(),
-                    trash_rect.shrink(8.0),
+                    trash_rect.shrink(3.0),
                     Icon::Trash,
                     if trash.hovered() {
                         theme::colors().red
                     } else {
-                        theme::colors().faint
+                        theme::colors().muted
                     },
                 );
                 if selected {
                     let check = egui::Rect::from_center_size(
-                        egui::pos2(rect.right() - 56.0, rect.center().y),
-                        egui::vec2(16.0, 16.0),
+                        egui::pos2(rect.right() - 62.0, rect.center().y),
+                        egui::Vec2::splat(24.0),
                     );
                     theme::icon(ui.painter(), check, Icon::Check, theme::colors().accent);
                 }
+                let trash = trash.on_hover_text("Удалить аккаунт");
                 if trash.clicked() {
                     remove = Some(account.id.clone());
                 }
@@ -3242,7 +3232,7 @@ impl App {
         } else if offline {
             self.offline_name.clear();
             self.dialog = Dialog::Offline;
-        } else if !close {
+        } else if !close && !outside {
             self.dialog = Dialog::Accounts;
         } else {
             self.pending_play = None;
@@ -4292,7 +4282,10 @@ impl App {
         );
         theme::icon(
             ui.painter(),
-            egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(size.y * 0.42)),
+            egui::Rect::from_center_size(
+                rect.center(),
+                egui::Vec2::splat((size.y * 0.5).max(24.).min(size.min_elem())),
+            ),
             Icon::Mods,
             theme::colors().faint,
         );
@@ -4459,8 +4452,13 @@ impl eframe::App for App {
     }
 }
 
-fn dialog_window(ctx: &egui::Context, title: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
-    dialog_window_footer(ctx, title, width, add, |_| {});
+fn dialog_window(
+    ctx: &egui::Context,
+    title: &str,
+    width: f32,
+    add: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    dialog_window_footer(ctx, title, width, add, |_| {})
 }
 
 fn dialog_window_footer(
@@ -4469,15 +4467,11 @@ fn dialog_window_footer(
     width: f32,
     body: impl FnOnce(&mut egui::Ui),
     footer: impl FnOnce(&mut egui::Ui),
-) {
-    let screen_height = ctx.screen_rect().height();
-    let body_height = (screen_height - 190.0).clamp(220.0, 560.0);
-    egui::Window::new(title)
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .collapsible(false)
-        .resizable(false)
-        .default_width(width)
-        .max_height((screen_height - 80.0).max(320.0))
+) -> bool {
+    let body_height = (ctx.screen_rect().height() - 196.).clamp(120., 560.);
+    // Backdrop and contents must share one layer, even after a background click.
+    egui::Modal::new(egui::Id::new(("launcher-dialog", title)))
+        .backdrop_color(egui::Color32::from_black_alpha(114))
         .frame(
             egui::Frame::new()
                 .fill(theme::colors().surface_2)
@@ -4486,15 +4480,18 @@ fn dialog_window_footer(
                 .inner_margin(egui::Margin::same(20)),
         )
         .show(ctx, |ui| {
-            ui.set_max_width(width - 36.0);
-            ui.set_min_width(width - 80.0);
+            ui.set_width((width - 36.).min(ctx.screen_rect().width() - 68.));
+            theme::title(ui, title, 22.);
+            theme::divider(ui);
             egui::ScrollArea::vertical()
                 .max_height(body_height)
                 .show(ui, body);
             theme::divider(ui);
             ui.add_space(6.0);
             footer(ui);
-        });
+        })
+        .backdrop_response
+        .clicked()
 }
 
 fn shorten(value: &str, limit: usize) -> String {
@@ -4927,6 +4924,57 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backdrop_dismisses_reopened_account_picker_without_click_through() {
+        use egui::{Event as Input, Pos2, Rect};
+        let ctx = egui::Context::default();
+        theme::install(&ctx, "winter");
+        let draw = |open: bool, button: Option<bool>, pos: Pos2| {
+            let mut events = vec![Input::PointerMoved(pos)];
+            if let Some(pressed) = button {
+                events.push(Input::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let mut outside = false;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(980., 600.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        assert!(!ui
+                            .allocate_rect(ui.max_rect(), egui::Sense::click())
+                            .clicked());
+                    });
+                    if open {
+                        outside = dialog_window(ctx, "Аккаунты", 450., |ui| {
+                            ui.allocate_space(egui::vec2(300., 150.));
+                        });
+                    }
+                },
+            );
+            outside
+        };
+        for _ in 0..3 {
+            let middle = egui::pos2(490., 300.);
+            let edge = egui::pos2(40., 50.);
+            for _ in 0..3 {
+                assert!(!draw(true, None, middle));
+            }
+            assert!(!draw(true, Some(true), middle));
+            assert!(!draw(true, Some(false), middle));
+            assert!(!draw(true, Some(true), edge));
+            assert!(draw(true, Some(false), edge));
+            draw(false, None, edge);
+        }
+    }
 
     #[test]
     fn crash_tail_reads_only_last_lines() {

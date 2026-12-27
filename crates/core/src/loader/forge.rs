@@ -131,7 +131,7 @@ pub async fn resolve(
         log::debug!("Forge installer: {output}");
     }
 
-    let id = find_forge_version(game_dir, minecraft).with_context(|| {
+    let id = find_forge_version(game_dir, minecraft, loader).with_context(|| {
         format!(
             "installer {} не создал version JSON в {}",
             loader.kind.label(),
@@ -154,44 +154,53 @@ pub async fn resolve(
     Ok(version)
 }
 
-fn find_forge_version(game_dir: &Path, minecraft: &str) -> Option<String> {
-    let mut best: Option<(std::time::SystemTime, String)> = None;
-    if let Ok(entries) = std::fs::read_dir(game_dir.join("versions")) {
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            if !dir.is_dir() {
-                continue;
-            }
-            let Some(name) = dir.file_name().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            let lower = name.to_ascii_lowercase();
-            if !lower.contains("forge") {
-                continue;
-            }
-            let json_path = dir.join(format!("{name}.json"));
-            let Ok(bytes) = std::fs::read(&json_path) else {
-                continue;
-            };
-            let Ok(profile) = serde_json::from_slice::<Version>(&bytes) else {
-                continue;
-            };
-            if profile.inherits_from.as_deref() != Some(minecraft) && !name.starts_with(minecraft) {
-                continue;
-            }
-            let modified = std::fs::metadata(&json_path)
-                .and_then(|meta| meta.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
-            if best
-                .as_ref()
-                .map(|(time, _)| modified >= *time)
-                .unwrap_or(true)
-            {
-                best = Some((modified, name.to_string()));
-            }
+fn matching_profile(name: &str, minecraft: &str, loader: &PackLoader) -> bool {
+    let name = name.to_ascii_lowercase();
+    let version = loader
+        .version
+        .strip_prefix(&format!("{minecraft}-"))
+        .unwrap_or(&loader.version)
+        .to_ascii_lowercase();
+    match loader.kind {
+        LoaderKind::Forge => {
+            name.starts_with(&format!("{minecraft}-forge"))
+                && (name.ends_with(&format!("-{version}"))
+                    || name.ends_with(&format!("-{version}-{minecraft}")))
+        }
+        LoaderKind::NeoForge => {
+            name == format!("neoforge-{version}")
+                || name == format!("{minecraft}-neoforge-{version}")
+        }
+        _ => false,
+    }
+}
+
+fn find_forge_version(game_dir: &Path, minecraft: &str, loader: &PackLoader) -> Option<String> {
+    let entries = std::fs::read_dir(game_dir.join("versions")).ok()?;
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !matching_profile(&name, minecraft, loader) {
+            continue;
+        }
+        let path = entry.path().join(format!("{name}.json"));
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let Ok(profile) = serde_json::from_slice::<Version>(&bytes) else {
+            continue;
+        };
+        if profile.id == name
+            && profile
+                .inherits_from
+                .as_deref()
+                .is_none_or(|mc| mc == minecraft)
+        {
+            return Some(name);
         }
     }
-    best.map(|(_, id)| id)
+    None
 }
 
 fn installer_url(loader: &PackLoader, minecraft: &str) -> (String, String) {
@@ -279,6 +288,23 @@ fn run_installer(java: &Path, game_dir: &Path, installer: &Path) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forge_profile_matches_the_requested_loader_and_version() {
+        let forge = PackLoader {
+            kind: LoaderKind::Forge,
+            version: "52.1.22".into(),
+        };
+        let neo = PackLoader {
+            kind: LoaderKind::NeoForge,
+            version: "21.1.269".into(),
+        };
+        assert!(matching_profile("1.21.1-forge-52.1.22", "1.21.1", &forge));
+        assert!(matching_profile("neoforge-21.1.269", "1.21.1", &neo));
+        assert!(!matching_profile("1.21.1-forge-52.1.22", "1.21", &forge));
+        assert!(!matching_profile("1.21.1-forge-52.1.22", "1.21.1", &neo));
+        assert!(!matching_profile("1.21.1-forge-52.1.2", "1.21.1", &forge));
+    }
 
     #[test]
     fn neoforge_prefix_matches_minor() {

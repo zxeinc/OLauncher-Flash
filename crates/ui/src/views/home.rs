@@ -28,7 +28,11 @@ pub fn home(app: &mut App, ui: &mut Ui) {
         });
     });
     ui.add_space(12.0);
-    if let Some(last) = app.last_played.clone() {
+    if let Some(last) = app
+        .last_played
+        .clone()
+        .filter(|_| ui.available_height() > 555.)
+    {
         last_played_card(app, ui, &last);
         ui.add_space(12.0);
     } else {
@@ -63,7 +67,7 @@ pub fn home(app: &mut App, ui: &mut Ui) {
 
     let width = ui.available_width();
     let details_width = 330.0;
-    let list_width = (width - details_width - 22.0).max(380.0);
+    let list_width = (width - details_width - 18.0 - ui.spacing().item_spacing.x * 2.).max(300.0);
     let height = ui.available_height();
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
@@ -75,7 +79,13 @@ pub fn home(app: &mut App, ui: &mut Ui) {
         ui.allocate_ui_with_layout(
             Vec2::new(details_width, height),
             Layout::top_down(Align::Min),
-            |ui| details(app, ui),
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("version-details")
+                    .auto_shrink([false, true])
+                    .max_height(height)
+                    .show(ui, |ui| details(app, ui));
+            },
         );
     });
 }
@@ -144,7 +154,7 @@ fn last_played_card(app: &mut App, ui: &mut Ui, last: &okruga_core::instance::In
     });
 }
 
-fn format_ago(seconds: u64) -> String {
+pub(super) fn format_ago(seconds: u64) -> String {
     if seconds < 60 {
         "только что".to_string()
     } else if seconds < 3600 {
@@ -164,7 +174,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                 theme::icon(ui.painter(), rect, Icon::Search, theme::colors().muted);
                 ui.add(
                     egui::TextEdit::singleline(&mut app.search)
@@ -219,7 +229,7 @@ fn version_list(app: &mut App, ui: &mut Ui) {
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {
-            let height = (ui.available_height() - 6.0).max(160.0);
+            let height = (ui.available_height() - 6.0).max(72.0);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .max_height(height)
@@ -282,32 +292,46 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         theme::colors().muted,
     );
 
-    let installed: Vec<&str> = [
-        (None, "V"),
-        (Some(LoaderKind::Fabric), "F"),
-        (Some(LoaderKind::Quilt), "Q"),
-        (Some(LoaderKind::Forge), "G"),
-        (Some(LoaderKind::NeoForge), "N"),
-        (Some(LoaderKind::OptiFine), "O"),
+    let installed: Vec<_> = [
+        None,
+        Some(LoaderKind::Fabric),
+        Some(LoaderKind::Quilt),
+        Some(LoaderKind::Forge),
+        Some(LoaderKind::NeoForge),
+        Some(LoaderKind::OptiFine),
     ]
-    .iter()
-    .filter(|(loader, _)| app.spec_installed(&VersionSpec::new(id.to_string(), *loader)))
-    .map(|(_, label)| *label)
+    .into_iter()
+    .filter(|loader| app.spec_installed(&VersionSpec::new(id.to_string(), *loader)))
+    .map(|loader| loader.map_or("Vanilla", LoaderKind::label))
     .collect();
-    let mut x = rect.right() - 34.0;
-    for tag in installed.iter().rev() {
-        painter.text(
-            egui::Pos2::new(x, rect.center().y),
-            egui::Align2::CENTER_CENTER,
-            *tag,
-            theme::mono(9.5),
-            theme::colors().accent,
+    if let Some(first) = installed.first() {
+        let text = if installed.len() == 1 {
+            first.to_string()
+        } else {
+            format!("{first}  +{}", installed.len() - 1)
+        };
+        let galley = painter.layout_no_wrap(text, theme::proportional(13.), theme::colors().accent);
+        let pos = egui::pos2(
+            rect.right() - 46. - galley.size().x,
+            rect.center().y - galley.size().y * 0.5,
         );
-        x -= 14.0;
+        painter.rect_filled(
+            egui::Rect::from_min_size(pos, galley.size()).expand2(Vec2::new(8., 4.)),
+            6,
+            if selected {
+                theme::colors().surface
+            } else {
+                theme::colors().accent_dim
+            },
+        );
+        painter.galley(pos, galley, theme::colors().accent);
+        response
+            .clone()
+            .on_hover_text(format!("Установлено: {}", installed.join(", ")));
     }
     let chevron = egui::Rect::from_center_size(
-        egui::Pos2::new(rect.right() - 16.0, rect.center().y),
-        Vec2::splat(14.0),
+        egui::Pos2::new(rect.right() - 18., rect.center().y),
+        Vec2::splat(24.),
     );
     theme::icon(
         painter,
@@ -316,7 +340,7 @@ fn version_row(app: &App, ui: &mut Ui, id: &str) -> bool {
         if response.hovered() {
             theme::colors().accent
         } else {
-            theme::colors().faint
+            theme::colors().muted
         },
     );
     if response.hovered() {
@@ -467,11 +491,11 @@ fn details(app: &mut App, ui: &mut Ui) {
         }
 
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if theme::secondary_button(ui, "Открыть версии", true).clicked() {
+        ui.horizontal_wrapped(|ui| {
+            if theme::secondary_button(ui, "Версии", true).clicked() {
                 App::open_path(&app.launcher.game_dir().join("versions"));
             }
-            if theme::secondary_button(ui, "Открыть папку игры", true).clicked() {
+            if theme::secondary_button(ui, "Папка игры", true).clicked() {
                 App::open_path(&app.launcher.game_dir());
             }
         });
@@ -502,7 +526,7 @@ fn icon_button(ui: &mut Ui, id: &str, icon: Icon, tooltip: &str) -> bool {
     }
     theme::icon(
         ui.painter(),
-        rect.shrink(8.0),
+        rect.shrink(4.0),
         icon,
         if response.hovered() {
             theme::colors().text

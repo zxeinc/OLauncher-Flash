@@ -869,7 +869,9 @@ impl crate::Launcher {
                     .http
                     .get_json_cached(&repo_url, &self.github_cache_file(&repo_url))
                     .await
-                    .with_context(|| format!("GitHub: репозиторий {owner}/{repo} не найден"))?;
+                    .with_context(|| {
+                        format!("GitHub: не удалось получить сведения о {owner}/{repo}")
+                    })?;
                 repo_json
                     .get("default_branch")
                     .and_then(Value::as_str)

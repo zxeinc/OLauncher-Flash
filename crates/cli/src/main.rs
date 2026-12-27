@@ -25,7 +25,7 @@ struct Options {
     memory: Option<u32>,
     wait: bool,
     mc: Option<String>,
-    loader: Option<String>,
+    loader: Option<LoaderKind>,
     optifine: Option<PathBuf>,
     mods: Option<String>,
     install: bool,
@@ -34,6 +34,23 @@ struct Options {
 
 async fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(
+        args.first().map(String::as_str),
+        Some("help" | "--help" | "-h")
+    ) {
+        println!(
+            "OLauncher Flash {} — CLI
+okruga-cli [--dir ПАПКА] КОМАНДА [ПАРАМЕТРЫ]
+doctor | java | resolve ВЕРСИЯ | update [ВЛАДЕЛЕЦ/РЕПОЗИТОРИЙ]
+install | launch | mods ЗАПРОС | profile ИМЯ [--mods МОД1,МОД2] [--optifine JAR]
+build ФАЙЛ_ИЛИ_URL_ИЛИ_ДЕФИС [--install] [--launch]
+install-profile ID | play-profile ID
+Выбор игры: --mc ВЕРСИЯ [--loader vanilla|fabric|quilt|forge|neoforge]
+Запуск: --name НИК --memory МБ --wait",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
     let options = parse_options(&mut args)?;
     let command = args.first().map(String::as_str).unwrap_or("doctor");
     let launcher = Launcher::new(options.dir.clone())?;
@@ -74,7 +91,9 @@ fn parse_options(args: &mut Vec<String>) -> Result<Options> {
             }
             "--wait" => options.wait = true,
             "--mc" => options.mc = Some(take_value(args, &mut index, "--mc")?),
-            "--loader" => options.loader = Some(take_value(args, &mut index, "--loader")?),
+            "--loader" => {
+                options.loader = parse_loader(&take_value(args, &mut index, "--loader")?)?
+            }
             "--optifine" => {
                 options.optifine = Some(take_value(args, &mut index, "--optifine")?.into())
             }
@@ -176,7 +195,7 @@ async fn show_java(launcher: &Launcher) -> Result<()> {
 fn spec_from_options(options: &Options) -> VersionSpec {
     VersionSpec::new(
         options.mc.clone().unwrap_or_else(|| "26.4".to_string()),
-        parse_loader(options.loader.as_deref()),
+        options.loader,
     )
 }
 
@@ -226,11 +245,11 @@ fn print_installed(installed: &okruga_core::pipeline::Installed) {
 async fn search_mods(launcher: &Launcher, query: Option<&str>, options: &Options) -> Result<()> {
     let query = query.unwrap_or("sodium");
     let mc = options.mc.clone().unwrap_or_else(|| "26.4".to_string());
-    let loader = parse_loader(options.loader.as_deref());
+    let loader = options.loader;
     let hits = okruga_core::modrinth::search(&launcher.http, query, &mc, loader, 10).await?;
     println!(
         "{mc} · {} · найдено {}",
-        options.loader.as_deref().unwrap_or("vanilla"),
+        options.loader.map_or("vanilla", LoaderKind::as_str),
         hits.len()
     );
     for (index, hit) in hits.iter().enumerate() {
@@ -252,6 +271,21 @@ async fn create_profile(launcher: &Launcher, name: Option<&str>, options: &Optio
     let mut loader_version = None;
     let mut optifine = None;
     if let Some(path) = &options.optifine {
+        let info = okruga_core::loader::optifine::inspect(path)?;
+        if let Some(mc) = &options.mc {
+            if mc != &info.minecraft {
+                bail!(
+                    "Установщик OptiFine для Minecraft {}, выбран {mc}",
+                    info.minecraft
+                );
+            }
+        }
+        if !matches!(
+            spec.loader,
+            None | Some(LoaderKind::Forge | LoaderKind::OptiFine)
+        ) {
+            bail!("Для OptiFine нужен отдельный профиль или совместимый Forge");
+        }
         let installer = okruga_core::loader::optifine::cache(&launcher.game_dir(), path)?;
         spec.minecraft = installer.minecraft.clone();
         if matches!(
@@ -424,8 +458,20 @@ async fn play_profile(launcher: &Launcher, slug: Option<&str>, options: &Options
     Ok(())
 }
 
-fn parse_loader(value: Option<&str>) -> Option<LoaderKind> {
-    value.and_then(LoaderKind::parse)
+fn parse_loader(value: &str) -> Result<Option<LoaderKind>> {
+    if value.trim().eq_ignore_ascii_case("vanilla") {
+        return Ok(None);
+    }
+    LoaderKind::parse(value)
+        .map(Some)
+        .with_context(|| format!("Неизвестный загрузчик: {value}"))
+}
+
+#[test]
+fn reject_loader_typo_before_install() {
+    assert!(parse_loader("fabirc").is_err());
+    assert_eq!(parse_loader("Vanilla").unwrap(), None);
+    assert_eq!(parse_loader("Fabric").unwrap(), Some(LoaderKind::Fabric));
 }
 
 fn truncate(value: &str, limit: usize) -> String {

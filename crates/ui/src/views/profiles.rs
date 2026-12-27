@@ -179,121 +179,198 @@ fn details(app: &mut App, ui: &mut Ui, profile: &Instance) {
 }
 
 fn overview(app: &mut App, ui: &mut Ui, profile: &Instance) {
-    ui.add_space(12.0);
-    theme::title(ui, &profile.config.name, 32.0);
-    theme::label(
-        ui,
-        &format!(
-            "Minecraft {} · {}",
-            profile.config.minecraft,
-            loader_name(profile)
-        ),
-        14.0,
-        theme::colors().muted,
-    );
     let ready = profile.config.ready && app.base_installed(profile);
-    theme::status_dot(
-        ui,
-        if ready {
-            theme::colors().green
-        } else {
-            theme::colors().muted
-        },
-        if ready {
-            "Готов к запуску"
-        } else {
-            "Требуется установка"
-        },
-    );
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        if theme::primary_button_sized(
-            ui,
-            if ready {
-                "Играть"
+    ui.add_space(6.);
+    theme::surface().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            theme::title(ui, &profile.config.name, 26.);
+
+            theme::status_dot(
+                ui,
+                if ready {
+                    theme::colors().green
+                } else {
+                    theme::colors().muted
+                },
+                if ready {
+                    "Готов к запуску"
+                } else {
+                    "Требуется установка"
+                },
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            theme::label(ui, &summary(profile), 14., theme::colors().muted);
+            if let Some(time) = profile.config.last_played_at {
+                let ago =
+                    super::home::format_ago(okruga_core::hashes::now_secs().saturating_sub(time));
+                theme::label(
+                    ui,
+                    &format!("·  Последний запуск {ago}"),
+                    13.,
+                    theme::colors().muted,
+                );
+            }
+        });
+        ui.add_space(4.);
+        ui.horizontal_wrapped(|ui| {
+            if theme::primary_button_sized(
+                ui,
+                if ready {
+                    "Играть"
+                } else {
+                    "Установить и играть"
+                },
+                218.0,
+                !app.busy && !app.playing && !app.mods_busy,
+                Some(if ready { Icon::Play } else { Icon::Download }),
+            )
+            .clicked()
+            {
+                app.play_profile(ui.ctx(), profile.clone());
+            }
+            let manage = if profile.config.kind == InstanceKind::Build {
+                "Управление сборкой"
             } else {
-                "Установить и играть"
-            },
-            218.0,
-            !app.busy && !app.playing && !app.mods_busy,
-            Some(if ready { Icon::Play } else { Icon::Download }),
-        )
-        .clicked()
-        {
-            app.play_profile(ui.ctx(), profile.clone());
-        }
-        let manage = if profile.config.kind == InstanceKind::Build {
-            "Управление сборкой"
-        } else {
-            "Управление профилем"
-        };
-        if theme::secondary_button(ui, manage, true).clicked() {
-            app.profile_section = ProfileSection::Settings;
-        }
+                "Управление профилем"
+            };
+            if theme::secondary_button(ui, manage, true).clicked() {
+                app.profile_section = ProfileSection::Settings;
+            }
+        });
     });
-    ui.horizontal_wrapped(|ui| {
-        if App::instance_has_mods(profile)
-            && ui
-                .link(format!(
-                    "Установленные моды ({})",
-                    profile.config.mods.len()
-                ))
-                .clicked()
-        {
-            let changed = app.mods_slug.as_ref() != Some(&profile.config.slug);
-            app.mods_slug = Some(profile.config.slug.clone());
-            app.mods_view = ModsView::Installed;
-            app.set_tab(ui.ctx(), Tab::Mods);
-            if changed {
-                app.reset_mods_store(ui.ctx());
+    ui.add_space(5.);
+    shortcuts(app, ui, profile);
+}
+
+fn summary(profile: &Instance) -> String {
+    let mut label = format!(
+        "Minecraft {}  ·  {}",
+        profile.config.minecraft,
+        loader_name(profile)
+    );
+    if let Some(loader) = profile
+        .config
+        .loader
+        .as_ref()
+        .filter(|l| !l.version.is_empty())
+    {
+        label.push_str(&format!(" {}", loader.version));
+    }
+    label
+}
+
+fn shortcut(ui: &mut Ui, icon: Icon, title: &str, hint: &str) -> bool {
+    let (rect, res) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 76.), egui::Sense::click());
+    res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
+    let c = theme::colors();
+    let active = res.hovered() || res.has_focus();
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 11, if active { c.accent_dim } else { c.surface });
+    painter.rect_stroke(
+        rect,
+        11,
+        egui::Stroke::new(1.0_f32, if active { c.accent } else { c.border }),
+        egui::StrokeKind::Inside,
+    );
+    theme::icon(
+        &painter,
+        egui::Rect::from_center_size(
+            rect.left_center() + egui::vec2(24., 0.),
+            egui::Vec2::splat(24.),
+        ),
+        icon,
+        c.accent,
+    );
+    for (text, size, y, color) in [(title, 14., -11., c.text), (hint, 12., 11., c.muted)] {
+        painter.text(
+            rect.left_center() + egui::vec2(46., y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            theme::proportional(size),
+            color,
+        );
+    }
+    res.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn shortcuts(app: &mut App, ui: &mut Ui, profile: &Instance) {
+    let ctx = ui.ctx().clone();
+    let mods = App::instance_has_mods(profile);
+    ui.columns(if mods { 3 } else { 2 }, |cols| {
+        if mods {
+            let enabled = profile.config.mods.iter().filter(|m| m.enabled).count();
+            if shortcut(
+                &mut cols[2],
+                Icon::Mods,
+                "Моды",
+                &format!("Включено {enabled} из {}", profile.config.mods.len()),
+            ) {
+                let changed = app.mods_slug.as_ref() != Some(&profile.config.slug);
+                app.mods_slug = Some(profile.config.slug.clone());
+                app.mods_view = ModsView::Installed;
+                app.set_tab(&ctx, Tab::Mods);
+                if changed {
+                    app.reset_mods_store(&ctx);
+                }
             }
         }
-        if ui.link("Папка игры").clicked() {
+        if shortcut(&mut cols[0], Icon::Folder, "Папка игры", "Открыть файлы")
+        {
             App::open_path(&profile.dir);
         }
-        if ui.link("Журнал").clicked() {
+        if shortcut(&mut cols[1], Icon::Logs, "Журнал", "Последний запуск") {
             app.profile_section = ProfileSection::Logs;
         }
     });
 }
 
 fn profile_settings(app: &mut App, ui: &mut Ui, profile: &Instance) {
-    theme::label(
-        ui,
-        &format!(
-            "Minecraft {} · {}",
-            profile.config.minecraft,
-            loader_name(profile)
-        ),
-        14.0,
-        theme::colors().muted,
-    );
-    let can_change = !app.busy && !app.playing && !app.mods_busy;
+    let can_change = !app.busy && !app.playing && !app.mods_busy && !app.build_busy;
+    theme::surface().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        theme::title(ui, &summary(profile), 19.);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(profile.dir.display().to_string()).color(theme::colors().muted),
+            )
+            .wrap(),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if matches!(
+                profile.config.kind,
+                InstanceKind::Personal | InstanceKind::Quick
+            ) && theme::secondary_button(ui, "Изменить профиль", can_change).clicked()
+            {
+                app.dialog = Dialog::Profile(ProfileForm::edit(profile));
+            }
+            if ui.button("Копировать путь").clicked() {
+                ui.ctx().copy_text(profile.dir.display().to_string());
+            }
+        });
+    });
     if let Some(source) = &profile.config.source {
-        ui.add_space(8.0);
-        theme::title(ui, "Источник сборки", 18.0);
-        ui.label(source.label());
-        if !matches!(source, BuildSource::Pasted)
-            && theme::secondary_button(ui, "Обновить сборку", can_change && !app.build_busy)
-                .clicked()
-        {
-            app.update_build(ui.ctx(), profile.clone());
-        }
+        theme::surface().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::title(ui, "Источник сборки", 18.);
+            ui.label(source.label());
+            if matches!(source, BuildSource::Pasted) {
+                ui.small("Для обновления импортируйте новый JSON.");
+            } else if theme::secondary_button(ui, "Обновить сборку", can_change).clicked()
+            {
+                app.update_build(ui.ctx(), profile.clone());
+            }
+        });
     }
-    ui.add_space(8.0);
-    ui.horizontal_wrapped(|ui| {
-        if matches!(
-            profile.config.kind,
-            InstanceKind::Personal | InstanceKind::Quick
-        ) && theme::secondary_button(ui, "Изменить профиль", can_change).clicked()
-        {
-            app.dialog = Dialog::Profile(ProfileForm::edit(profile));
-        }
-        if theme::secondary_button(ui, "Открыть папку", true).clicked() {
-            App::open_path(&profile.dir);
-        }
-        if profile.config.kind != InstanceKind::Main
-            && ui
+    shortcuts(app, ui, profile);
+    if profile.config.kind != InstanceKind::Main {
+        ui.add_space(12.);
+        theme::divider(ui);
+        ui.horizontal_wrapped(|ui| {
+            if ui
                 .add_enabled(
                     can_change,
                     egui::Button::new(
@@ -301,10 +378,12 @@ fn profile_settings(app: &mut App, ui: &mut Ui, profile: &Instance) {
                     ),
                 )
                 .clicked()
-        {
-            app.dialog = Dialog::DeleteProfile(profile.clone());
-        }
-    });
+            {
+                app.dialog = Dialog::DeleteProfile(profile.clone());
+            }
+            ui.small("Перед удалением сохраните копию миров.");
+        });
+    }
 }
 
 fn loader_name(profile: &Instance) -> &str {

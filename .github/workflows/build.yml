@@ -25,6 +25,11 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --workspace
+      - name: Check public GitHub import without a local cache
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        # Anonymous GitHub API quotas are shared on hosted runners.
+        continue-on-error: true
+        run: cargo test --locked -p okruga-core live_fetches_github_mod_repo -- --ignored --nocapture
       - name: Release build
         run: cargo build --release -p okruga-ui -p okruga-cli
       - name: Portable package

@@ -340,6 +340,15 @@ impl Http {
                         }
                         return Ok(value);
                     }
+                    if response
+                        .headers()
+                        .get("x-ratelimit-remaining")
+                        .is_some_and(|v| v == "0")
+                        && matches!(status.as_u16(), 403 | 429)
+                    {
+                        last_error=Some(anyhow::anyhow!("Исчерпан лимит запросов GitHub. Повторите позже или импортируйте локальный файл."));
+                        break;
+                    }
                     last_error = Some(anyhow::anyhow!("HTTP {status} для {url}"));
                     let retryable = status == reqwest::StatusCode::TOO_MANY_REQUESTS
                         || status.is_server_error();
@@ -464,10 +473,11 @@ impl Http {
                     return Ok(true);
                 }
                 Err(error) => {
-                    last_error = Some(error);
                     if progress.is_cancelled() {
+                        last_error = Some(anyhow::anyhow!("Операция отменена"));
                         break;
                     }
+                    last_error = Some(error);
                     let delay = Duration::from_millis(500 * (u64::from(attempt) + 1));
                     tokio::select! {
                         _ = progress.cancelled() => {

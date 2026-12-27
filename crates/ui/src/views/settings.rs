@@ -9,7 +9,13 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
         theme::title(ui, "Настройки", 29.0);
         theme::label(
             ui,
-            "Папка игры, память, Java, аккаунты и логи",
+            match app.settings_tab {
+                SettingsTab::General => "Память, размер окна и запуск игры",
+                SettingsTab::Appearance => "Оформление применяется сразу",
+                SettingsTab::Paths => "Расположение игры и среда Java",
+                SettingsTab::Accounts => "Управление входом в игру",
+                SettingsTab::Logs => "Диагностика запуска",
+            },
             12.0,
             theme::colors().muted,
         );
@@ -130,10 +136,15 @@ fn general(app: &mut App, ui: &mut Ui) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            save_row(app, ui);
             theme::surface().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                theme::title(ui, "Производительность", 18.0);
+                theme::title(ui, "Память Minecraft", 18.0);
+                ui.horizontal_wrapped(|ui|{
+                    for gb in [2,4,6,8,12,16]{
+                        if theme::chip(ui,&format!("{gb} ГБ"),app.draft.memory_mb==gb*1024,true).clicked(){app.draft.memory_mb=gb*1024;}
+                    }
+                });
+                ui.spacing_mut().slider_width=(ui.available_width()-128.).clamp(140.,540.);
                 theme::label(
                     ui,
                     "Сколько памяти отдавать Minecraft. Для сборки с модами обычно 4–6 ГБ.",
@@ -150,6 +161,11 @@ fn general(app: &mut App, ui: &mut Ui) {
             theme::surface().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 theme::title(ui, "Окно игры", 18.0);
+                ui.horizontal_wrapped(|ui|{
+                    for (w,h) in [(1280,720),(1600,900),(1920,1080),(2560,1440)]{
+                        if theme::chip(ui,&format!("{w} × {h}"),(app.draft.game_width,app.draft.game_height)==(w,h),true).clicked(){app.draft.game_width=w;app.draft.game_height=h;}
+                    }
+                });
                 ui.horizontal(|ui| {
                     theme::label(ui, "Ширина", 12.0, theme::colors().muted);
                     ui.add(
@@ -172,9 +188,9 @@ fn general(app: &mut App, ui: &mut Ui) {
                 );
             });
             ui.add_space(12.0);
-            theme::surface().show(ui, |ui| {
+            ui.collapsing("Источник обновлений лаунчера", |ui| {
                 ui.set_width(ui.available_width());
-                theme::title(ui, "Обновления лаунчера", 18.0);
+
                 theme::label(
                     ui,
                     "Репозиторий GitHub для проверки новых релизов лаунчера.",
@@ -184,7 +200,7 @@ fn general(app: &mut App, ui: &mut Ui) {
                 ui.add(
                     egui::TextEdit::singleline(&mut app.draft.update_repo)
                         .desired_width(f32::INFINITY)
-                        .hint_text("владелец/репозиторий, например owner/launcher"),
+                        .hint_text("владелец/репозиторий или ссылка на GitHub"),
                 );
                 theme::label(
                     ui,
@@ -517,9 +533,9 @@ fn save_row(app: &mut App, ui: &mut Ui) {
         }
         theme::label(
             ui,
-            "Настройки применяются сразу после сохранения; папка игры перечитывается.",
-            10.0,
-            theme::colors().faint,
+            "Изменения вступят в силу после сохранения.",
+            12.0,
+            theme::colors().muted,
         );
     });
     ui.add_space(12.0);

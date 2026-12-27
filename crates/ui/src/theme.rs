@@ -252,7 +252,7 @@ pub fn profile_row(
             palette.surface_3
         },
     );
-    pixel::paint(&painter, icon_rect.center(), 20.0, art, palette.accent);
+    pixel::paint(&painter, icon_rect.center(), 24.0, art, palette.accent);
     let left = badge.right() + 10.0;
     for (text, offset, size, color) in [
         (name, 12.0, 15.0, palette.text),
@@ -294,21 +294,6 @@ pub enum Icon {
     Trash,
     Logs,
     Mods,
-}
-
-pub fn modal_backdrop(ctx: &egui::Context) {
-    egui::Area::new(egui::Id::new("modal-backdrop"))
-        .order(egui::Order::Middle)
-        .fixed_pos(Pos2::ZERO)
-        .show(ctx, |ui| {
-            let rect = ctx.screen_rect();
-            let response = ui.allocate_rect(rect, Sense::click());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
-            }
-        });
 }
 
 pub fn icon(painter: &egui::Painter, rect: Rect, kind: Icon, color: Color32) {
@@ -444,7 +429,7 @@ pub fn primary_button_sized(
     let font = proportional(15.0);
     let galley = ui.fonts(|fonts| fonts.layout_no_wrap(text.to_string(), font.clone(), text_color));
     let gap = 8.0;
-    let icon_size = 16.0;
+    let icon_size = 24.0;
     let icon_width = if icon_kind.is_some() {
         icon_size + gap
     } else {
