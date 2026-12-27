@@ -495,7 +495,8 @@ mod tests {
                         Color32::WHITE,
                         scale,
                     );
-                    for quad in mesh.vertices.chunks_exact(4) {
+                    for start in (0..mesh.vertices.len()).step_by(4) {
+                        let quad = &mesh.vertices[start..start + 4];
                         let rect = Rect::from_points(
                             &quad.iter().map(|v| v.pos * scale).collect::<Vec<_>>(),
                         );
@@ -530,7 +531,8 @@ mod tests {
                         }
                         assert!((v.pos - center).abs().max_elem() <= size * 0.5 + 0.51);
                     }
-                    for quad in mesh.vertices.chunks_exact(4) {
+                    for start in (0..mesh.vertices.len()).step_by(4) {
+                        let quad = &mesh.vertices[start..start + 4];
                         let bounds =
                             Rect::from_points(&quad.iter().map(|v| v.pos).collect::<Vec<_>>());
                         assert!(bounds.size().min_elem() * scale > 1.99, "{art:?} {scale}");

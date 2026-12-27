@@ -20,7 +20,7 @@ Fabric, Quilt, Forge, NeoForge, OptiFine, моды из Modrinth и импорт
 
 ## 📥 Скачать
 
-[Портативный ZIP для Windows x64](https://github.com/zxeinc/OLauncher-Flash/releases/latest/download/OLauncher-Flash-portable.zip) · [Все выпуски](https://github.com/zxeinc/OLauncher-Flash/releases)
+Выпуск **0.1.5** · [Портативный ZIP для Windows x64](https://github.com/zxeinc/OLauncher-Flash/releases/latest/download/OLauncher-Flash-portable.zip) · [Все выпуски](https://github.com/zxeinc/OLauncher-Flash/releases)
 
 Распакуйте весь архив в отдельную папку с правом записи и откройте **okruga.exe**. В архиве также есть `portable.txt` и `README.txt`. Minecraft, моды и Java в него не входят. Для первой установки потребуется интернет.
 
