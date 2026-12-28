@@ -17,13 +17,16 @@ use std::sync::Arc;
 /// Блокировка единственного экземпляра через файл в temp: не зависит от
 /// занятости TCP-порта другими программами и снимается ОС при выходе.
 fn acquire_instance_lock() -> std::io::Result<Option<File>> {
-    let path = std::env::temp_dir().join("okruga-launcher.lock");
+    lock_file(&std::env::temp_dir().join("okruga-launcher.lock"))
+}
+
+fn lock_file(path: &std::path::Path) -> std::io::Result<Option<File>> {
     let file = std::fs::OpenOptions::new()
         .create(true)
         .read(true)
         .write(true)
         .truncate(false)
-        .open(&path)?;
+        .open(path)?;
     match file.try_lock_exclusive() {
         Ok(()) => Ok(Some(file)),
         Err(error)
@@ -214,15 +217,17 @@ mod tests {
 
     #[test]
     fn second_instance_lock_is_rejected() {
-        let first = acquire_instance_lock()
+        let path = std::env::temp_dir().join(format!("okruga-test-{}.lock", std::process::id()));
+        let first = lock_file(&path)
             .expect("lock file")
             .expect("первый экземпляр должен получить блокировку");
-        assert!(acquire_instance_lock().expect("вторая попытка").is_none());
+        assert!(lock_file(&path).expect("вторая попытка").is_none());
         drop(first);
-        let again = acquire_instance_lock()
+        let again = lock_file(&path)
             .expect("после release")
             .expect("блокировка должна освобождаться");
         drop(again);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

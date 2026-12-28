@@ -1,7 +1,7 @@
 //! Виджеты и оформление лаунчера.
 
+pub mod icons;
 mod palette;
-pub mod pixel;
 pub use palette::{colors, PALETTES};
 
 use eframe::egui::{
@@ -87,6 +87,14 @@ pub fn install(ctx: &egui::Context, theme: &str) {
     fonts
         .families
         .insert(FontFamily::Name(BRAND.into()), vec![BRAND.to_string()]);
+    fonts.font_data.insert(
+        icons::FAMILY.into(),
+        FontData::from_static(include_bytes!("../assets/icons/lucide.ttf")).into(),
+    );
+    fonts.families.insert(
+        FontFamily::Name(icons::FAMILY.into()),
+        vec![icons::FAMILY.into()],
+    );
     ctx.set_fonts(fonts);
     apply(ctx, theme);
 }
@@ -220,7 +228,7 @@ pub fn profile_row(
     ui: &mut Ui,
     name: &str,
     detail: &str,
-    art: pixel::Art,
+    art: icons::Art,
     selected: bool,
 ) -> ActionResponse {
     let (rect, response) =
@@ -252,7 +260,7 @@ pub fn profile_row(
             palette.surface_3
         },
     );
-    pixel::paint(&painter, icon_rect.center(), 24.0, art, palette.accent);
+    icons::paint(&painter, icon_rect.center(), 24.0, art, palette.accent);
     let left = badge.right() + 10.0;
     for (text, offset, size, color) in [
         (name, 12.0, 15.0, palette.text),
@@ -297,7 +305,7 @@ pub enum Icon {
 }
 
 pub fn icon(painter: &egui::Painter, rect: Rect, kind: Icon, color: Color32) {
-    pixel::icon(painter, rect, kind, color);
+    icons::icon(painter, rect, kind, color);
 }
 
 pub fn nav_item(ui: &mut Ui, id: &str, kind: Icon, label: &str, selected: bool) -> ActionResponse {
@@ -354,7 +362,7 @@ pub fn nav_item_enabled(
     } else {
         colors().muted
     };
-    pixel::settings(
+    icons::settings(
         ui,
         Pos2::new(rect.left() + 22., rect.center().y),
         kind,
@@ -428,7 +436,11 @@ pub fn primary_button_sized(
     };
     let font = proportional(15.0);
     let galley = ui.fonts(|fonts| fonts.layout_no_wrap(text.to_string(), font.clone(), text_color));
-    let gap = 8.0;
+    let gap = if matches!(icon_kind, Some(Icon::Play)) {
+        5.0
+    } else {
+        8.0
+    };
     let icon_size = 24.0;
     let icon_width = if icon_kind.is_some() {
         icon_size + gap

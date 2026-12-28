@@ -2975,18 +2975,18 @@ impl App {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    use theme::pixel;
+                    use theme::icons;
                     theme::brand(ui);
                     ui.add_space(8.);
                     for (tab, art) in [
-                        (Tab::Profiles, pixel::Art::Library),
-                        (Tab::Home, pixel::Art::Blocks),
-                        (Tab::Mods, pixel::Art::Potion),
-                        (Tab::Settings, pixel::Art::Settings),
+                        (Tab::Profiles, icons::Art::Library),
+                        (Tab::Home, icons::Art::Blocks),
+                        (Tab::Mods, icons::Art::Potion),
+                        (Tab::Settings, icons::Art::Settings),
                     ] {
                         let selected =
                             self.tab == tab || (tab == Tab::Profiles && self.tab == Tab::Builds);
-                        if pixel::tab(ui, art, tab.label(), selected) {
+                        if icons::tab(ui, art, tab.label(), selected) {
                             if tab == Tab::Mods {
                                 self.open_catalog(ctx);
                             } else {

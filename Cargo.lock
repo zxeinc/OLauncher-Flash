@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "okruga-cli"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "okruga-core",
@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "okruga-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "fs2",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "okruga-ui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "eframe",

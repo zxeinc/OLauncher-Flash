@@ -1,6 +1,6 @@
 use super::{scene, settings};
 use crate::app::{App, Dialog, ModsView, ProfileForm, Tab};
-use crate::theme::{self, pixel, Icon};
+use crate::theme::{self, icons, Icon};
 use eframe::egui::{self, Align, Layout, Ui};
 use okruga_core::build::BuildSource;
 use okruga_core::instance::{Instance, InstanceKind};
@@ -91,9 +91,9 @@ fn library_list(app: &mut App, ui: &mut Ui, selected: &mut Option<Instance>) {
                     }
                 );
                 let art = if profile.config.kind == InstanceKind::Build {
-                    pixel::Art::Package
+                    icons::Art::Package
                 } else {
-                    pixel::Art::User
+                    icons::Art::User
                 };
                 if theme::profile_row(ui, &profile.config.name, &detail, art, active).clicked() {
                     clicked = Some(profile.clone());

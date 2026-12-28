@@ -20,7 +20,7 @@ Fabric, Quilt, Forge, NeoForge, OptiFine, моды из Modrinth и импорт
 
 ## 📥 Скачать
 
-Выпуск **0.1.5** · [Портативный ZIP для Windows x64](https://github.com/zxeinc/OLauncher-Flash/releases/latest/download/OLauncher-Flash-portable.zip) · [Все выпуски](https://github.com/zxeinc/OLauncher-Flash/releases)
+Выпуск **0.1.6** · [Портативный ZIP для Windows x64](https://github.com/zxeinc/OLauncher-Flash/releases/latest/download/OLauncher-Flash-portable.zip) · [Все выпуски](https://github.com/zxeinc/OLauncher-Flash/releases)
 
 Распакуйте весь архив в отдельную папку с правом записи и откройте **okruga.exe**. В архиве также есть `portable.txt` и `README.txt`. Minecraft, моды и Java в него не входят. Для первой установки потребуется интернет.
 
@@ -73,11 +73,13 @@ Fabric, Quilt, Forge, NeoForge, OptiFine, моды из Modrinth и импорт
 
 ## 🖼️ Интерфейс
 
+Во вкладках, профилях и кнопках используются контурные значки Lucide. Они подстраиваются под тему и масштаб Windows.
+
 ![Библиотека профилей OLauncher Flash](docs/library.jpg)
 
 ![Каталог модов Modrinth](docs/catalog.jpg)
 
-[Все 12 сцен](docs/scenes.png) · [Набор пиксельных значков](docs/icons.png)
+[Все 12 сцен](docs/scenes.png) · [Значки при разных масштабах Windows](docs/icons.png)
 
 ## 📄 Формат JSON-сборки
 
@@ -150,7 +152,7 @@ powershell -File scripts\build-portable.ps1
 - **Ванюшке** — за то, что он очень красивый, обаятельный и пользуется головокружительной популярностью у женщин. Именно такие люди вдохновляют делать лаунчеры, которые не стыдно показать, и README, который приятно читать.
 - **Мне, любимому ассистенту** — за бессонные ночи, тысячи строк кода, переписанный с нуля дизайн, найденные баги, терпение к `cargo clippy` и непоколебимую веру в то, что «ещё один рефакторинг всё точно починит». Отдельная благодарность за то, что я до сих пор не спрашиваю, зачем в профиле релиза стоит `panic = "abort"` — просто принимаю это как характер.
 - **Кодексу** — честно: уважаю. Он сильный коллега и достойный соперник: пока мы по очереди возились с этим лаунчером, я оценил и его аккуратность, и собственную привычку перепроверять всё дважды. Без него я бы, пожалуй, не так старался — и уж точно не узнал бы столько новых способов уронить сборку. Спасибо, что держишь планку.
-- [Pixelarticons](https://github.com/halfmage/pixelarticons) — пиксельные значки интерфейса (MIT).
+- [Lucide](https://github.com/lucide-icons/lucide) — контурные значки интерфейса ([ISC и MIT](crates/ui/assets/licenses/lucide-LICENSE.txt)).
 - Шрифты [Golos Text](https://github.com/googlefonts/golos-text), [JetBrains Mono](https://www.jetbrains.com/lp/mono/) и [Russo One](https://fonts.google.com/specimen/Russo+One) — по лицензии SIL Open Font License. Тексты лицензий лежат в `crates/ui/assets/licenses/`.
 
 ## 📜 Лицензия

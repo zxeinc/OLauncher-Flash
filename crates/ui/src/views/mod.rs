@@ -51,7 +51,7 @@ pub fn toast(ui: &mut Ui, message: &Message) -> bool {
                                 .font(theme::proportional(12.0))
                                 .color(theme::colors().text),
                         );
-                        if ui.small_button("×").clicked() {
+                        if theme::icons::close_button(ui) {
                             closed = true;
                         }
                     });
